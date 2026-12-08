@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""news-digest: collect news, keep an append-only Parquet log, query it with DuckDB.
+
+Commands (run from the repo root):
+  collect                 fetch RSS sources, log raw fetches, write run/candidates.json
+  ingest FILE             record Claude's selection (items, skips, links) and render the digest
+  send                    deliver run/telegram.json to Telegram, log the delivery
+  embed                   compute embeddings for items that have none (needs fastembed)
+  search QUERY            hybrid search: BM25 full-text (+ vectors when embeddings exist)
+  sql QUERY               run SQL over the log (tables listed in schema/tables.sql)
+  export-db PATH          build a local .duckdb file with every table, for DuckDB CLI/UI
+  status                  last runs, source health, counts
+
+Everything under data/ is append-only: one Parquet file per table per run, partitioned by date.
+Nothing is ever rewritten; current state is computed by views (see schema/tables.sql).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import re
+import sys
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+RUN = ROOT / "run"
+DIGESTS = ROOT / "digests"
+SCHEMA = ROOT / "schema" / "tables.sql"
+SOURCES = Path(os.environ.get("ND_SOURCES", ROOT / "config" / "sources.toml"))
+KYIV = ZoneInfo("Europe/Kyiv")
+UTC = dt.timezone.utc
+EMBED_MODEL = os.environ.get("ND_EMBED_MODEL", "intfloat/multilingual-e5-small")
+
+TABLES = [
+    "runs", "source_status", "raw_fetches", "items", "item_urls", "item_events",
+    "item_links", "digests", "digest_items", "deliveries", "embeddings",
+]
+
+RUBRICS = {
+    "headline": "🔥 Головне",
+    "models": "🧠 AI-моделі",
+    "agents": "🛠 Агенти і харнеси",
+    "robotics": "🤖 Робототехніка і дрони",
+    "quantum": "⚛️ Квантові обчислення",
+    "security": "🛡 Безпека",
+    "science": "🔬 Наука",
+    "tech": "💻 Технології",
+    "ukraine": "🇺🇦 Україна",
+}
+RUBRIC_ORDER = list(RUBRICS)
+
+UA_MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
+             "серпня", "вересня", "жовтня", "листопада", "грудня"]
+
+TRACKING_PARAMS = re.compile(r"^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref|ref_src|source|cmpid|ncid)$", re.I)
+
+
+# ---------------------------------------------------------------- helpers
+
+def now_utc() -> dt.datetime:
+    return dt.datetime.now(UTC).replace(microsecond=0)
+
+
+def canonical_url(url: str) -> str:
+    """Normalise a URL so the same article from different feeds compares equal."""
+    try:
+        p = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return url.strip()
+    host = (p.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host in ("m.youtube.com", "youtu.be"):
+        host = "youtube.com"
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+             if not TRACKING_PARAMS.match(k)]
+    path = re.sub(r"/+$", "", p.path) or "/"
+    q = urllib.parse.urlencode(sorted(query))
+    return f"https://{host}{path}" + (f"?{q}" if q else "")
+
+
+def short_hash(s: str, n: int = 8) -> str:
+    return hashlib.sha1(s.encode()).hexdigest()[:n]
+
+
+def strip_html(s: str, limit: int = 700) -> str:
+    s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s or "", flags=re.S | re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html.unescape(re.sub(r"\s+", " ", s)).strip()
+    return s[:limit] + ("…" if len(s) > limit else "")
+
+
+def parse_ts(v) -> dt.datetime | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, dt.datetime):
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
+    try:
+        t = dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def load_sources() -> list[dict]:
+    with open(SOURCES, "rb") as f:
+        return tomllib.load(f)["source"]
+
+
+# ---------------------------------------------------------------- storage
+
+def connect() -> duckdb.DuckDBPyConnection:
+    """In-memory DuckDB with every table loaded from the Parquet log."""
+    con = duckdb.connect()
+    con.execute("SET TimeZone = 'UTC'")
+    con.execute(SCHEMA.read_text())
+    for t in TABLES:
+        files = list((DATA / t).glob("**/*.parquet"))
+        if files:
+            pattern = str(DATA / t / "**" / "*.parquet")
+            cols = [r[0] for r in con.execute(f"DESCRIBE {t}").fetchall()]
+            sel = ", ".join(cols)
+            con.execute(
+                f"INSERT INTO {t} BY NAME SELECT {sel} FROM read_parquet('{pattern}', "
+                f"union_by_name = true, hive_partitioning = false)"
+            )
+    return con
+
+
+def append(table: str, rows: list[dict], run_id: str) -> int:
+    """Write rows as a new immutable Parquet file: data/<table>/date=YYYY-MM-DD/<run_id>-<n>.parquet."""
+    if not rows:
+        return 0
+    con = duckdb.connect()
+    con.execute("SET TimeZone = 'UTC'")
+    con.execute(SCHEMA.read_text())
+    cols = [r[0] for r in con.execute(f"DESCRIBE {table}").fetchall()]
+    placeholders = ", ".join("?" for _ in cols)
+    con.executemany(
+        f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders})",
+        [[r.get(c) for c in cols] for r in rows],
+    )
+    day = run_id[:4] + "-" + run_id[4:6] + "-" + run_id[6:8]
+    out_dir = DATA / table / f"date={day}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    n = 0
+    while (out := out_dir / f"{run_id}-{n}.parquet").exists():
+        n += 1
+    con.execute(f"COPY {table} TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
+    con.close()
+    return len(rows)
+
+
+def seen_urls(con) -> set[str]:
+    rows = con.execute(
+        "SELECT canonical_url FROM item_urls UNION SELECT canonical_url FROM item_events "
+        "WHERE canonical_url IS NOT NULL"
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def last_run_at(con) -> dt.datetime | None:
+    r = con.execute("SELECT max(started_at) FROM runs WHERE kind = 'collect'").fetchone()
+    return parse_ts(r[0]) if r and r[0] else None
+
+
+# ---------------------------------------------------------------- collect
+
+def fetch(url: str, timeout: int = 25) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; news-digest/1.0; personal RSS reader)",
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read()
+
+
+def cmd_collect(args) -> int:
+    import feedparser
+
+    con = connect()
+    started = now_utc()
+    run_id = started.strftime("%Y%m%dT%H%MZ")
+    since = last_run_at(con) or (started - dt.timedelta(hours=args.hours))
+    since = min(since, started - dt.timedelta(hours=2)) - dt.timedelta(hours=2)  # overlap
+    floor = started - dt.timedelta(hours=args.max_age_hours)
+    seen = seen_urls(con)
+
+    sources = load_sources()
+    status_rows, raw_rows, candidates = [], [], []
+    batch_seen: set[str] = set()
+    for s in sources:
+        if s["type"] != "rss":
+            continue
+        st = {"run_id": run_id, "source_id": s["id"], "fetched_at": now_utc(), "ok": False,
+              "http_status": None, "entries": 0, "error": None}
+        try:
+            code, body = fetch(s["url"])
+            st["http_status"] = code
+            feed = feedparser.parse(body)
+            if feed.bozo and not feed.entries:
+                raise ValueError(f"unparseable feed: {feed.bozo_exception}")
+            st["ok"] = True
+            st["entries"] = len(feed.entries)
+        except urllib.error.HTTPError as e:
+            st["http_status"], st["error"] = e.code, str(e)[:300]
+            status_rows.append(st)
+            continue
+        except Exception as e:  # network, proxy, parse
+            st["error"] = f"{type(e).__name__}: {e}"[:300]
+            status_rows.append(st)
+            continue
+        status_rows.append(st)
+        for e in feed.entries:
+            link = e.get("link") or ""
+            if not link:
+                continue
+            cu = canonical_url(link)
+            pub = None
+            for k in ("published_parsed", "updated_parsed"):
+                if e.get(k):
+                    pub = dt.datetime(*e[k][:6], tzinfo=UTC)
+                    break
+            if cu in seen or cu in batch_seen:
+                continue
+            if pub and (pub < since or pub < floor):
+                continue
+            batch_seen.add(cu)
+            snippet = strip_html(e.get("summary") or (e.get("content") or [{}])[0].get("value", ""))
+            fid = short_hash(run_id + cu, 12)
+            raw_rows.append({"fetch_id": fid, "run_id": run_id, "source_id": s["id"],
+                             "fetched_at": st["fetched_at"], "url": link, "canonical_url": cu,
+                             "title": strip_html(e.get("title", ""), 300),
+                             "published_at": pub, "snippet": snippet})
+            candidates.append({"fetch_id": fid, "source_id": s["id"], "source": s["name"],
+                               "rubric_hint": s["rubric"], "priority": s.get("priority", 2),
+                               "title": raw_rows[-1]["title"], "url": link, "canonical_url": cu,
+                               "published_at": pub.isoformat() if pub else None,
+                               "snippet": snippet})
+
+    # Recent items, so Claude can tell "same event, other outlet" and "update to a story".
+    recent = con.execute("""
+        SELECT item_id, rubric, title_uk, title_orig, summary_uk, entities, first_seen_at
+        FROM current_items WHERE first_seen_at >= now() - INTERVAL 4 DAY
+        ORDER BY first_seen_at DESC
+    """).fetchall()
+    recent_items = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2], "title_orig": r[3],
+                     "summary_uk": r[4], "entities": r[5], "first_seen_at": str(r[6])}
+                    for r in recent]
+
+    pages = [{"source_id": s["id"], "name": s["name"], "url": s["url"], "rubric_hint": s["rubric"],
+              "priority": s.get("priority", 2)} for s in sources if s["type"] == "page"]
+
+    append("source_status", status_rows, run_id)
+    append("raw_fetches", raw_rows, run_id)
+    append("runs", [{"run_id": run_id, "kind": "collect", "started_at": started,
+                     "finished_at": now_utc(), "status": "ok",
+                     "notes": f"since={since.isoformat()}"}], run_id)
+
+    RUN.mkdir(exist_ok=True)
+    candidates.sort(key=lambda c: (c["priority"], c["published_at"] or ""))
+    out = {"run_id": run_id, "since": since.isoformat(), "collected_at": started.isoformat(),
+           "candidates": candidates, "page_sources": pages, "recent_items": recent_items,
+           "failed_sources": [s["source_id"] for s in status_rows if not s["ok"]]}
+    (RUN / "candidates.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str))
+    ok = sum(1 for s in status_rows if s["ok"])
+    print(f"run {run_id}: {ok}/{len(status_rows)} feeds ok, {len(candidates)} new candidates, "
+          f"{len(pages)} page sources to check, {len(recent_items)} recent items for dedup")
+    if out["failed_sources"]:
+        print("failed:", ", ".join(out["failed_sources"]))
+    return 0
+
+
+# ---------------------------------------------------------------- ingest + render
+
+def new_item_id(first_url: str, when: dt.datetime) -> str:
+    return f"n{when:%Y%m%d}-{short_hash(canonical_url(first_url), 6)}"
+
+
+def cmd_ingest(args) -> int:
+    sel = json.loads(Path(args.file).read_text())
+    cand_file = RUN / "candidates.json"
+    run_id = sel.get("run_id") or (json.loads(cand_file.read_text())["run_id"] if cand_file.exists()
+                                   else now_utc().strftime("%Y%m%dT%H%MZ"))
+    con = connect()
+    t = now_utc()
+    existing = {r[0]: r for r in con.execute(
+        "SELECT item_id, version, first_seen_at FROM current_items").fetchall()}
+    known_fetch = {r[0]: r[1] for r in con.execute(
+        "SELECT canonical_url, fetch_id FROM raw_fetches").fetchall()}
+
+    items, urls, events, links, raw_extra, digest_items = [], [], [], [], [], []
+    errors = []
+    for pos, it in enumerate(sel.get("items", [])):
+        if not it.get("urls"):
+            errors.append(f"item #{pos} has no urls")
+            continue
+        rubric = it.get("rubric", "tech")
+        if rubric not in RUBRICS or rubric == "headline":
+            errors.append(f"item #{pos}: unknown rubric {rubric!r}, using 'tech'")
+            rubric = "tech"
+        upd = it.get("update_of")
+        if upd and upd in existing:
+            item_id, version, first_seen = upd, existing[upd][1] + 1, existing[upd][2]
+            ev = "updated"
+        else:
+            if upd:
+                errors.append(f"item #{pos}: update_of {upd} not found; recorded as new")
+            item_id, version, first_seen = new_item_id(it["urls"][0], t), 1, t
+            ev = "created"
+        items.append({
+            "item_id": item_id, "version": version, "recorded_at": t, "run_id": run_id,
+            "rubric": rubric, "headline": bool(it.get("headline")),
+            "importance": int(it.get("importance", 3)),
+            "title_uk": it.get("title_uk", ""), "title_orig": it.get("title_orig"),
+            "summary_uk": it.get("summary_uk", ""), "tags": it.get("tags", []),
+            "entities": it.get("entities", []),
+            "published_at": parse_ts(it.get("published_at")), "first_seen_at": first_seen,
+            "source_ids": it.get("source_ids", []),
+        })
+        for u in it["urls"]:
+            cu = canonical_url(u)
+            urls.append({"item_id": item_id, "url": u, "canonical_url": cu, "run_id": run_id,
+                         "recorded_at": t})
+            if cu not in known_fetch:  # found by Claude via web search / page source
+                raw_extra.append({"fetch_id": short_hash(run_id + cu, 12), "run_id": run_id,
+                                  "source_id": "web", "fetched_at": t, "url": u,
+                                  "canonical_url": cu, "title": it.get("title_orig") or it.get("title_uk"),
+                                  "published_at": parse_ts(it.get("published_at")), "snippet": None})
+        events.append({"event_id": uuid.uuid4().hex[:16], "item_id": item_id, "run_id": run_id,
+                       "event_at": t, "event": ev, "canonical_url": None, "detail": it.get("note")})
+        for rel in it.get("related", []):
+            links.append({"item_id": item_id, "related_id": rel, "kind": "related",
+                          "run_id": run_id, "recorded_at": t})
+        if it.get("include_in_digest", True):
+            digest_items.append((item_id, rubric, bool(it.get("headline")), it, ev))
+
+    for sk in sel.get("skipped", []):
+        cu = canonical_url(sk["url"]) if sk.get("url") else None
+        events.append({"event_id": uuid.uuid4().hex[:16], "item_id": sk.get("duplicate_of"),
+                       "run_id": run_id, "event_at": t,
+                       "event": "merged" if sk.get("duplicate_of") else "skipped",
+                       "canonical_url": cu, "detail": sk.get("reason")})
+
+    append("raw_fetches", raw_extra, run_id)
+    append("items", items, run_id)
+    append("item_urls", urls, run_id)
+    append("item_events", events, run_id)
+    append("item_links", links, run_id)
+
+    # ---- digest
+    digest_id = f"d{run_id}"
+    when_kyiv = t.astimezone(KYIV)
+    md, tg = render(digest_items, sel.get("highlights_uk", ""), when_kyiv, digest_id)
+    md_path = DIGESTS / f"{when_kyiv:%Y}" / f"{when_kyiv:%m}" / f"{when_kyiv:%d-%H%M}.md"
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(md)
+    append("digests", [{"digest_id": digest_id, "run_id": run_id, "created_at": t,
+                        "highlights_uk": sel.get("highlights_uk", ""),
+                        "md_path": str(md_path.relative_to(ROOT)),
+                        "item_count": len(digest_items)}], run_id)
+    append("digest_items", [{"digest_id": digest_id, "item_id": d[0], "position": i,
+                             "rubric": "headline" if d[2] else d[1]}
+                            for i, d in enumerate(digest_items)], run_id)
+    RUN.mkdir(exist_ok=True)
+    (RUN / "telegram.json").write_text(json.dumps({"digest_id": digest_id, "run_id": run_id,
+                                                   "messages": tg}, ensure_ascii=False, indent=1))
+    print(f"ingested {len(items)} items ({sum(1 for e in events if e['event']=='updated')} updates), "
+          f"{len(sel.get('skipped', []))} skipped; digest {md_path.relative_to(ROOT)} "
+          f"with {len(digest_items)} items in {len(tg)} Telegram message(s)")
+    for e in errors:
+        print("WARN:", e)
+    return 0
+
+
+def _host(u: str) -> str:
+    h = urllib.parse.urlsplit(u).hostname or u
+    return h[4:] if h.startswith("www.") else h
+
+
+def render(digest_items, highlights: str, when: dt.datetime, digest_id: str):
+    head = f"Дайджест · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}"
+    groups: dict[str, list] = {k: [] for k in RUBRIC_ORDER}
+    for item_id, rubric, headline, it, ev in digest_items:
+        groups["headline" if headline else rubric].append((item_id, it, ev))
+    for g in groups.values():
+        g.sort(key=lambda x: -int(x[1].get("importance", 3)))
+
+    md = [f"# {head}", ""]
+    if highlights:
+        md += [highlights, ""]
+    tg_blocks = [f"<b>{html.escape(head)}</b>" + (f"\n\n{html.escape(highlights)}" if highlights else "")]
+    for key in RUBRIC_ORDER:
+        if not groups[key]:
+            continue
+        md += [f"## {RUBRICS[key]}", ""]
+        lines = [f"<b>{html.escape(RUBRICS[key])}</b>"]
+        for item_id, it, ev in groups[key]:
+            prefix = "🔄 " if ev == "updated" else ""
+            links_md = ", ".join(f"[{_host(u)}]({u})" for u in it["urls"])
+            md.append(f"- **{prefix}{it.get('title_uk','')}** — {it.get('summary_uk','')} "
+                      f"({links_md}) `{item_id}`")
+            links_tg = ", ".join(f'<a href="{html.escape(u, quote=True)}">{html.escape(_host(u))}</a>'
+                                 for u in it["urls"])
+            lines.append(f"• <b>{html.escape(prefix + it.get('title_uk',''))}</b> — "
+                         f"{html.escape(it.get('summary_uk',''))} ({links_tg})")
+        md.append("")
+        tg_blocks.append("\n\n".join(lines))
+    n = len(digest_items)
+    md.append(f"_Новин у випуску: {n} · {digest_id}_")
+    tg_blocks.append(f"<i>Новин у випуску: {n} · {digest_id}</i>")
+
+    # pack blocks into Telegram messages (limit 4096 chars; keep margin)
+    messages, cur = [], ""
+    for b in tg_blocks:
+        parts = [b] if len(b) <= 3800 else b.split("\n\n")
+        for p in parts:
+            if cur and len(cur) + 2 + len(p) > 3800:
+                messages.append(cur)
+                cur = p
+            else:
+                cur = f"{cur}\n\n{p}" if cur else p
+    if cur:
+        messages.append(cur)
+    return "\n".join(md) + "\n", messages
+
+
+# ---------------------------------------------------------------- send
+
+def cmd_send(args) -> int:
+    payload = json.loads((RUN / "telegram.json").read_text())
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID")
+    t = now_utc()
+    if not token or not chat:
+        print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set: delivery skipped")
+        append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
+                               "ok": False, "message_ids": [], "error": "not configured"}],
+               payload["run_id"])
+        return 3
+    ids, err = [], None
+    for m in payload["messages"]:
+        body = json.dumps({"chat_id": chat, "text": m, "parse_mode": "HTML",
+                           "link_preview_options": {"is_disabled": True}}).encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                ids.append(str(json.loads(r.read())["result"]["message_id"]))
+        except urllib.error.HTTPError as e:
+            err = f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}"
+            break
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"[:300]
+            break
+    append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
+                           "ok": err is None, "message_ids": ids, "error": err}], payload["run_id"])
+    print(f"sent {len(ids)}/{len(payload['messages'])} message(s)" + (f"; error: {err}" if err else ""))
+    return 0 if err is None else 1
+
+
+# ---------------------------------------------------------------- embeddings + search
+
+def _embedder():
+    try:
+        from fastembed import TextEmbedding
+    except ImportError:
+        return None
+    return TextEmbedding(EMBED_MODEL)
+
+
+def item_text(r) -> str:
+    return f"{r[1] or ''}. {r[2] or ''}. {r[3] or ''}"
+
+
+def cmd_embed(args) -> int:
+    emb = _embedder()
+    if emb is None:
+        print("fastembed is not installed: pip install fastembed (embeddings skipped)")
+        return 3
+    con = connect()
+    rows = con.execute("""
+        SELECT c.item_id, c.title_orig, c.title_uk, c.summary_uk FROM current_items c
+        LEFT JOIN (SELECT DISTINCT item_id FROM embeddings WHERE model = ?) e USING (item_id)
+        WHERE e.item_id IS NULL
+    """, [EMBED_MODEL]).fetchall()
+    if not rows:
+        print("no items without embeddings")
+        return 0
+    texts = [("passage: " if "e5" in EMBED_MODEL else "") + item_text(r) for r in rows]
+    vecs = list(emb.embed(texts))
+    t = now_utc()
+    run_id = t.strftime("%Y%m%dT%H%MZ")
+    append("embeddings", [{"item_id": r[0], "model": EMBED_MODEL, "dim": len(v),
+                           "vec": [float(x) for x in v], "recorded_at": t}
+                          for r, v in zip(rows, vecs)], run_id)
+    print(f"embedded {len(rows)} items with {EMBED_MODEL}")
+    return 0
+
+
+def cmd_search(args) -> int:
+    con = connect()
+    try:
+        con.execute("INSTALL fts; LOAD fts;")
+    except duckdb.Error as e:
+        print(f"fts extension unavailable ({str(e).splitlines()[0][:80]}); using substring match",
+              file=sys.stderr)
+        like = f"%{args.query}%"
+        for r in con.execute("""SELECT item_id, first_seen_at::DATE, rubric, title_uk FROM current_items
+                WHERE title_uk ILIKE ? OR summary_uk ILIKE ? OR coalesce(title_orig,'') ILIKE ?
+                   OR array_to_string(entities, ' ') ILIKE ?
+                ORDER BY first_seen_at DESC LIMIT ?""", [like, like, like, like, args.k]).fetchall():
+            print(f"{r[0]}  {r[1]}  [{r[2]}]  {r[3]}")
+        return 0
+    con.execute("CREATE TABLE s AS SELECT item_id, coalesce(title_orig,'') || ' ' || title_uk || ' ' "
+                "|| summary_uk || ' ' || array_to_string(entities, ' ') || ' ' || "
+                "array_to_string(tags, ' ') AS body FROM current_items")
+    if con.execute("SELECT count(*) FROM s").fetchone()[0] == 0:
+        print("log is empty")
+        return 0
+    con.execute("PRAGMA create_fts_index('s', 'item_id', 'body', stemmer = 'none', "
+                "strip_accents = 1, lower = 1)")
+    con.execute("CREATE TABLE bm AS SELECT item_id, fts_main_s.match_bm25(item_id, ?) AS score "
+                "FROM s", [args.query])
+    use_vec = False
+    if not args.no_vectors and con.execute(
+            "SELECT count(*) FROM embeddings WHERE model = ?", [EMBED_MODEL]).fetchone()[0]:
+        emb = _embedder()
+        if emb is not None:
+            q = list(emb.embed([("query: " if "e5" in EMBED_MODEL else "") + args.query]))[0]
+            dim = len(q)
+            con.execute(f"""CREATE TABLE vs AS SELECT item_id,
+                 1 - array_cosine_distance(vec::FLOAT[{dim}], ?::FLOAT[{dim}]) AS sim
+                 FROM embeddings WHERE model = ? AND dim = {dim}""", [list(map(float, q)), EMBED_MODEL])
+            use_vec = True
+    if use_vec:  # reciprocal-rank fusion of BM25 and vector ranks
+        sql = """
+          WITH b AS (SELECT item_id, row_number() OVER (ORDER BY score DESC) rb FROM bm WHERE score IS NOT NULL),
+               v AS (SELECT item_id, row_number() OVER (ORDER BY sim DESC) rv FROM vs)
+          SELECT c.item_id, c.first_seen_at::DATE, c.rubric, c.title_uk,
+                 coalesce(1.0/(60+rb),0) + coalesce(1.0/(60+rv),0) AS score
+          FROM current_items c LEFT JOIN b USING (item_id) LEFT JOIN v USING (item_id)
+          WHERE rb IS NOT NULL OR rv <= 50 ORDER BY score DESC LIMIT ?"""
+    else:
+        sql = """SELECT c.item_id, c.first_seen_at::DATE, c.rubric, c.title_uk, score
+                 FROM bm JOIN current_items c USING (item_id) WHERE score IS NOT NULL
+                 ORDER BY score DESC LIMIT ?"""
+    for r in con.execute(sql, [args.k]).fetchall():
+        print(f"{r[0]}  {r[1]}  [{r[2]}]  {r[3]}  ({r[4]:.3f})")
+    if not use_vec:
+        print("(full-text only; run `embed` with fastembed installed for semantic search)",
+              file=sys.stderr)
+    return 0
+
+
+# ---------------------------------------------------------------- sql / export / status
+
+def cmd_sql(args) -> int:
+    con = connect()
+    res = con.sql(args.query)
+    if res is not None:
+        res.show(max_rows=args.max_rows, max_width=220)
+    return 0
+
+
+def cmd_export_db(args) -> int:
+    con = connect()
+    path = Path(args.path)
+    if path.exists():
+        path.unlink()
+    con.execute(f"ATTACH '{path}' AS out")
+    for t in TABLES:
+        con.execute(f"CREATE TABLE out.{t} AS SELECT * FROM {t}")
+    for (name, sql) in con.execute(
+            "SELECT view_name, sql FROM duckdb_views() WHERE NOT internal AND database_name = 'memory'"
+    ).fetchall():
+        con.execute("USE out")
+        con.execute(sql)
+        con.execute("USE memory")
+    con.execute("DETACH out")
+    print(f"wrote {path}")
+    return 0
+
+
+def cmd_status(args) -> int:
+    con = connect()
+    con.sql("SELECT run_id, kind, status, started_at FROM runs ORDER BY started_at DESC LIMIT 5").show()
+    con.sql("""SELECT source_id, count(*) runs, sum(ok::INT) ok, last(error ORDER BY fetched_at) last_error
+               FROM source_status GROUP BY ALL HAVING sum(ok::INT) < count(*) ORDER BY ok""").show()
+    con.sql("""SELECT (SELECT count(*) FROM current_items) items,
+                      (SELECT count(*) FROM raw_fetches) raw_fetches,
+                      (SELECT count(*) FROM digests) digests,
+                      (SELECT count(*) FROM embeddings) embeddings""").show()
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("collect")
+    c.add_argument("--hours", type=int, default=24, help="look-back when there is no previous run")
+    c.add_argument("--max-age-hours", type=int, default=72, help="ignore entries older than this")
+    c.set_defaults(fn=cmd_collect)
+    i = sub.add_parser("ingest")
+    i.add_argument("file")
+    i.set_defaults(fn=cmd_ingest)
+    sub.add_parser("send").set_defaults(fn=cmd_send)
+    sub.add_parser("embed").set_defaults(fn=cmd_embed)
+    s = sub.add_parser("search")
+    s.add_argument("query")
+    s.add_argument("-k", type=int, default=15)
+    s.add_argument("--no-vectors", action="store_true")
+    s.set_defaults(fn=cmd_search)
+    q = sub.add_parser("sql")
+    q.add_argument("query")
+    q.add_argument("--max-rows", type=int, default=50)
+    q.set_defaults(fn=cmd_sql)
+    e = sub.add_parser("export-db")
+    e.add_argument("path", nargs="?", default="news.duckdb")
+    e.set_defaults(fn=cmd_export_db)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    a = p.parse_args()
+    os.chdir(ROOT)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

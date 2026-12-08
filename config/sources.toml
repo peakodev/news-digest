@@ -1,0 +1,333 @@
+# Джерела дайджесту. type = "rss" (збирає scripts/nd.py collect) або "page"
+# (сторінка без RSS: її переглядає Claude через WebFetch під час запуску).
+# rubric: headline | models | agents | robotics | quantum | tech | security | science | ukraine
+# priority: 1 = першоджерело/найважливіше, 3 = фоновий шум.
+
+# --- AI: першоджерела ---
+[[source]]
+id = "openai-news"
+name = "OpenAI News"
+type = "rss"
+url = "https://openai.com/news/rss.xml"
+rubric = "models"
+priority = 1
+
+[[source]]
+id = "deepmind-blog"
+name = "Google DeepMind Blog"
+type = "rss"
+url = "https://deepmind.google/blog/rss.xml"
+rubric = "models"
+priority = 1
+
+[[source]]
+id = "google-ai-blog"
+name = "Google AI (The Keyword)"
+type = "rss"
+url = "https://blog.google/technology/ai/rss/"
+rubric = "models"
+priority = 2
+
+[[source]]
+id = "hf-blog"
+name = "Hugging Face Blog"
+type = "rss"
+url = "https://huggingface.co/blog/feed.xml"
+rubric = "models"
+priority = 2
+
+[[source]]
+id = "anthropic-news"
+name = "Anthropic News"
+type = "page"
+url = "https://www.anthropic.com/news"
+rubric = "models"
+priority = 1
+
+[[source]]
+id = "hf-papers"
+name = "Hugging Face Daily Papers"
+type = "page"
+url = "https://huggingface.co/papers"
+rubric = "models"
+priority = 3
+
+# --- Агенти і харнеси ---
+[[source]]
+id = "claude-code-releases"
+name = "Claude Code releases"
+type = "rss"
+url = "https://github.com/anthropics/claude-code/releases.atom"
+rubric = "agents"
+priority = 1
+
+[[source]]
+id = "claude-code-changelog"
+name = "Claude Code changelog"
+type = "page"
+url = "https://code.claude.com/docs/en/changelog"
+rubric = "agents"
+priority = 1
+
+[[source]]
+id = "codex-releases"
+name = "OpenAI Codex CLI releases"
+type = "rss"
+url = "https://github.com/openai/codex/releases.atom"
+rubric = "agents"
+priority = 1
+
+[[source]]
+id = "gemini-cli-releases"
+name = "Gemini CLI releases"
+type = "rss"
+url = "https://github.com/google-gemini/gemini-cli/releases.atom"
+rubric = "agents"
+priority = 2
+
+[[source]]
+id = "mcp-spec-releases"
+name = "Model Context Protocol spec releases"
+type = "rss"
+url = "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom"
+rubric = "agents"
+priority = 2
+
+[[source]]
+id = "cursor-changelog"
+name = "Cursor changelog"
+type = "page"
+url = "https://cursor.com/changelog"
+rubric = "agents"
+priority = 2
+
+# --- AI: аналітика і новини ---
+[[source]]
+id = "simonw"
+name = "Simon Willison's Weblog"
+type = "rss"
+url = "https://simonwillison.net/atom/everything/"
+rubric = "agents"
+priority = 1
+
+[[source]]
+id = "latent-space"
+name = "Latent Space"
+type = "rss"
+url = "https://www.latent.space/feed"
+rubric = "agents"
+priority = 2
+
+[[source]]
+id = "import-ai"
+name = "Import AI (Jack Clark)"
+type = "rss"
+url = "https://importai.substack.com/feed"
+rubric = "models"
+priority = 2
+
+[[source]]
+id = "the-decoder"
+name = "The Decoder"
+type = "rss"
+url = "https://the-decoder.com/feed/"
+rubric = "models"
+priority = 2
+
+[[source]]
+id = "marktechpost"
+name = "MarkTechPost"
+type = "rss"
+url = "https://www.marktechpost.com/feed/"
+rubric = "models"
+priority = 3
+
+[[source]]
+id = "hn-front"
+name = "Hacker News (150+ points)"
+type = "rss"
+url = "https://hnrss.org/frontpage?points=150"
+rubric = "tech"
+priority = 2
+
+# --- Робототехніка і дрони ---
+[[source]]
+id = "robot-report"
+name = "The Robot Report"
+type = "rss"
+url = "https://www.therobotreport.com/feed/"
+rubric = "robotics"
+priority = 1
+
+[[source]]
+id = "ieee-robotics"
+name = "IEEE Spectrum Robotics"
+type = "rss"
+url = "https://spectrum.ieee.org/feeds/topic/robotics.rss"
+rubric = "robotics"
+priority = 1
+
+[[source]]
+id = "techxplore-robotics"
+name = "TechXplore Robotics"
+type = "rss"
+url = "https://techxplore.com/rss-feed/robotics-news/"
+rubric = "robotics"
+priority = 3
+
+[[source]]
+id = "dronelife"
+name = "DroneLife"
+type = "rss"
+url = "https://dronelife.com/feed/"
+rubric = "robotics"
+priority = 2
+
+[[source]]
+id = "suas-news"
+name = "sUAS News"
+type = "rss"
+url = "https://www.suasnews.com/feed/"
+rubric = "robotics"
+priority = 2
+
+# --- Квантові обчислення ---
+[[source]]
+id = "quantum-insider"
+name = "The Quantum Insider"
+type = "rss"
+url = "https://thequantuminsider.com/feed/"
+rubric = "quantum"
+priority = 1
+
+[[source]]
+id = "qc-report"
+name = "Quantum Computing Report"
+type = "rss"
+url = "https://quantumcomputingreport.com/feed/"
+rubric = "quantum"
+priority = 2
+
+[[source]]
+id = "ieee-quantum"
+name = "IEEE Spectrum Quantum Computing"
+type = "rss"
+url = "https://spectrum.ieee.org/feeds/topic/quantum-computing.rss"
+rubric = "quantum"
+priority = 1
+
+[[source]]
+id = "physorg-quantum"
+name = "Phys.org Quantum Physics"
+type = "rss"
+url = "https://phys.org/rss-feed/physics-news/quantum-physics/"
+rubric = "quantum"
+priority = 3
+
+[[source]]
+id = "ibm-quantum-blog"
+name = "IBM Quantum Blog"
+type = "page"
+url = "https://www.ibm.com/quantum/blog"
+rubric = "quantum"
+priority = 1
+
+[[source]]
+id = "google-quantum-ai"
+name = "Google Quantum AI"
+type = "page"
+url = "https://quantumai.google/"
+rubric = "quantum"
+priority = 1
+
+# --- Технології загалом ---
+[[source]]
+id = "ars"
+name = "Ars Technica"
+type = "rss"
+url = "https://feeds.arstechnica.com/arstechnica/index"
+rubric = "tech"
+priority = 2
+
+[[source]]
+id = "verge"
+name = "The Verge"
+type = "rss"
+url = "https://www.theverge.com/rss/index.xml"
+rubric = "tech"
+priority = 3
+
+[[source]]
+id = "techcrunch-ai"
+name = "TechCrunch AI"
+type = "rss"
+url = "https://techcrunch.com/category/artificial-intelligence/feed/"
+rubric = "tech"
+priority = 2
+
+[[source]]
+id = "toms-hardware"
+name = "Tom's Hardware"
+type = "rss"
+url = "https://www.tomshardware.com/feeds/all"
+rubric = "tech"
+priority = 3
+
+# --- Безпека (критичні вразливості) ---
+[[source]]
+id = "bleepingcomputer"
+name = "BleepingComputer"
+type = "rss"
+url = "https://www.bleepingcomputer.com/feed/"
+rubric = "security"
+priority = 2
+
+[[source]]
+id = "thehackernews"
+name = "The Hacker News"
+type = "rss"
+url = "https://feeds.feedburner.com/TheHackersNews"
+rubric = "security"
+priority = 2
+
+# --- Наука і математика ---
+[[source]]
+id = "quanta"
+name = "Quanta Magazine"
+type = "rss"
+url = "https://www.quantamagazine.org/feed/"
+rubric = "science"
+priority = 1
+
+# --- Україна ---
+[[source]]
+id = "dou"
+name = "DOU"
+type = "rss"
+url = "https://dou.ua/feed/"
+rubric = "ukraine"
+priority = 2
+
+[[source]]
+id = "ain"
+name = "AIN.UA"
+type = "rss"
+url = "https://ain.ua/feed/"
+rubric = "ukraine"
+priority = 2
+
+[[source]]
+id = "mezha"
+name = "Mezha.media"
+type = "rss"
+url = "https://mezha.media/feed/"
+rubric = "ukraine"
+priority = 3
+
+[[source]]
+id = "defense-express"
+name = "Defense Express"
+type = "page"
+url = "https://defence-ua.com/"
+rubric = "ukraine"
+priority = 2

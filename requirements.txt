@@ -1,0 +1,4 @@
+duckdb>=1.4
+feedparser>=6.0
+# optional, for semantic search (downloads the model from Hugging Face on first use):
+# fastembed>=0.4
