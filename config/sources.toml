@@ -56,8 +56,8 @@ priority = 3
 [[source]]
 id = "claude-code-releases"
 name = "Claude Code releases"
-type = "rss"
-url = "https://github.com/anthropics/claude-code/releases.atom"
+type = "page"
+url = "https://github.com/anthropics/claude-code/releases"
 rubric = "agents"
 priority = 1
 
@@ -72,24 +72,24 @@ priority = 1
 [[source]]
 id = "codex-releases"
 name = "OpenAI Codex CLI releases"
-type = "rss"
-url = "https://github.com/openai/codex/releases.atom"
+type = "page"
+url = "https://github.com/openai/codex/releases"
 rubric = "agents"
 priority = 1
 
 [[source]]
 id = "gemini-cli-releases"
 name = "Gemini CLI releases"
-type = "rss"
-url = "https://github.com/google-gemini/gemini-cli/releases.atom"
+type = "page"
+url = "https://github.com/google-gemini/gemini-cli/releases"
 rubric = "agents"
 priority = 2
 
 [[source]]
 id = "mcp-spec-releases"
 name = "Model Context Protocol spec releases"
-type = "rss"
-url = "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom"
+type = "page"
+url = "https://github.com/modelcontextprotocol/modelcontextprotocol/releases"
 rubric = "agents"
 priority = 2
 
@@ -211,8 +211,8 @@ priority = 2
 [[source]]
 id = "ieee-quantum"
 name = "IEEE Spectrum Quantum Computing"
-type = "rss"
-url = "https://spectrum.ieee.org/feeds/topic/quantum-computing.rss"
+type = "page"
+url = "https://spectrum.ieee.org/topic/computing/quantum-computing/"
 rubric = "quantum"
 priority = 1
 
@@ -319,8 +319,8 @@ priority = 2
 [[source]]
 id = "mezha"
 name = "Mezha.media"
-type = "rss"
-url = "https://mezha.media/feed/"
+type = "page"
+url = "https://mezha.media/"
 rubric = "ukraine"
 priority = 3
 
