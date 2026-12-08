@@ -62,5 +62,6 @@
 ## Запити до логу (для розмов з Назаром)
 - `python scripts/nd.py search "логічні кубіти"`: пошук (BM25, а з ембедингами гібридний).
 - `python scripts/nd.py sql "SELECT rubric, count(*) FROM current_items GROUP BY 1"`: довільний SQL.
+- `python scripts/nd.py preview [--digest ID] [--style cards|list] [--send]`: перерендерити минулий випуск поточним Telegram-макетом (з `--send` надсилає тест, у `deliveries` не логується).
 - `python scripts/nd.py export-db news.duckdb`: локальна база для DuckDB CLI / `duckdb -ui`.
 - Таблиці й view описані в `schema/tables.sql` (найзручніші `current_items` і `item_overview`).
