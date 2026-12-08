@@ -25,7 +25,7 @@
    - 15–20 items у випуску (`include_in_digest: true`), 3–5 з них `headline: true`; решту релевантних теж логуй з `include_in_digest: false`.
 5. Запиши `run/selection.json` (формат нижче) і виконай `python scripts/nd.py ingest run/selection.json`.
 6. `python scripts/nd.py send` (код виходу 3 означає, що Telegram ще не налаштований; тоді просто повідом про це).
-7. `python scripts/nd.py embed || true` (семантичні вектори, якщо доступний fastembed).
+7. `python scripts/nd.py embed || true` (семантичні вектори; якщо модель не завантажилась, не зупиняйся).
 8. `git add -A && git commit -m "digest <run_id>" && git push`.
 9. Коротко звітуй: скільки кандидатів, скільки items, які фіди впали, чи доставлено.
 
