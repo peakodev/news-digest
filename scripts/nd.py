@@ -5,6 +5,7 @@ Commands (run from the repo root):
   collect                 fetch RSS sources, log raw fetches, write run/candidates.json
   ingest FILE             record Claude's selection (items, skips, links) and render the digest
   send                    deliver run/telegram.json to Telegram, log the delivery
+  preview [--send]        re-render a past digest (latest by default) with the current layout
   embed                   compute embeddings for items that have none (needs fastembed)
   search QUERY            hybrid search: BM25 full-text (+ vectors when embeddings exist)
   sql QUERY               run SQL over the log (tables listed in schema/tables.sql)
@@ -391,69 +392,155 @@ def _host(u: str) -> str:
     return h[4:] if h.startswith("www.") else h
 
 
-def render(digest_items, highlights: str, when: dt.datetime, digest_id: str):
+TG_LIMIT = 3900          # Telegram allows 4096 chars after entity parsing; keep a margin
+TG_STYLE = os.environ.get("ND_TG_STYLE", "cards")   # cards | list
+
+
+def _tg_len(m: str) -> int:
+    """Length Telegram counts: visible text after HTML parsing, in UTF-16 code units."""
+    return len(html.unescape(re.sub(r"<[^>]+>", "", m)).encode("utf-16-le")) // 2
+
+
+def _tg_links(urls: list[str], limit: int = 3) -> str:
+    """Up to `limit` source links, one per site (the first URL is the primary source)."""
+    seen, out = set(), []
+    for u in urls:
+        h = _host(u)
+        if h in seen:
+            continue
+        seen.add(h)
+        out.append(f'<a href="{html.escape(u, quote=True)}">{html.escape(h)}</a>')
+        if len(out) == limit:
+            break
+    return " · ".join(out)
+
+
+def _tg_item(n: int, it: dict, ev: str, style: str) -> str:
+    """One news item. Numbered across the whole issue so Nazar can say "more on #7"."""
+    mark = "🔄 " if ev == "updated" else ""
+    title = f"<b>{n}. {mark}{html.escape(it.get('title_uk', ''))}</b>"
+    summary = html.escape(it.get("summary_uk", ""))
+    links = "🔗 " + _tg_links(it["urls"])
+    if style == "list":
+        return f"{title}\n{summary}\n{links}"
+    # cards: every item is its own quote block, so Telegram draws a bar and a gap around it
+    return f"<blockquote>{title}\n{summary}\n{links}</blockquote>"
+
+
+def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, style: str | None = None):
+    """Return (markdown archive, list of Telegram HTML messages).
+
+    Telegram layout: a cover message (title, counts, highlights), then one message per rubric,
+    each item a separate block with a numbered bold title, 2-3 sentences and source links.
+    """
+    style = style or TG_STYLE
     head = f"Дайджест · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}"
     groups: dict[str, list] = {k: [] for k in RUBRIC_ORDER}
     for item_id, rubric, headline, it, ev in digest_items:
         groups["headline" if headline else rubric].append((item_id, it, ev))
     for g in groups.values():
         g.sort(key=lambda x: -int(x[1].get("importance", 3)))
+    n_total = len(digest_items)
 
+    # ---- markdown archive (unchanged format)
     md = [f"# {head}", ""]
     if highlights:
         md += [highlights, ""]
-    tg_blocks = [f"<b>{html.escape(head)}</b>" + (f"\n\n{html.escape(highlights)}" if highlights else "")]
     for key in RUBRIC_ORDER:
         if not groups[key]:
             continue
         md += [f"## {RUBRICS[key]}", ""]
-        lines = [f"<b>{html.escape(RUBRICS[key])}</b>"]
         for item_id, it, ev in groups[key]:
             prefix = "🔄 " if ev == "updated" else ""
             links_md = ", ".join(f"[{_host(u)}]({u})" for u in it["urls"])
             md.append(f"- **{prefix}{it.get('title_uk','')}** — {it.get('summary_uk','')} "
                       f"({links_md}) `{item_id}`")
-            links_tg = ", ".join(f'<a href="{html.escape(u, quote=True)}">{html.escape(_host(u))}</a>'
-                                 for u in it["urls"])
-            lines.append(f"• <b>{html.escape(prefix + it.get('title_uk',''))}</b> — "
-                         f"{html.escape(it.get('summary_uk',''))} ({links_tg})")
         md.append("")
-        tg_blocks.append("\n\n".join(lines))
-    n = len(digest_items)
-    md.append(f"_Новин у випуску: {n} · {digest_id}_")
-    tg_blocks.append(f"<i>Новин у випуску: {n} · {digest_id}</i>")
+    md.append(f"_Новин у випуску: {n_total} · {digest_id}_")
 
-    # pack blocks into Telegram messages (limit 4096 chars; keep margin)
-    messages, cur = [], ""
-    for b in tg_blocks:
-        parts = [b] if len(b) <= 3800 else b.split("\n\n")
-        for p in parts:
-            if cur and len(cur) + 2 + len(p) > 3800:
+    # ---- Telegram
+    counts = " · ".join(f"{RUBRICS[k].split(' ', 1)[0]} {len(groups[k])}"
+                        for k in RUBRIC_ORDER if groups[k])
+    cover = f"📰 <b>{html.escape(head)}</b>\n<i>{n_total} новин</i>  {counts}"
+    if highlights:
+        cover += f"\n\n<blockquote>{html.escape(highlights)}</blockquote>"
+    # pack: rubric sections follow each other; a message never ends on a bare rubric header
+    messages, cur, n = [], cover, 0
+    for key in RUBRIC_ORDER:
+        if not groups[key]:
+            continue
+        emoji, name = RUBRICS[key].split(" ", 1)
+        header = f"{emoji} <b>{html.escape(name.upper())}</b>"
+        first = True
+        for item_id, it, ev in groups[key]:
+            n += 1
+            block = _tg_item(n, it, ev, style)
+            piece = f"{header}\n\n{block}" if first else block
+            sep = "\n\n\n" if first else "\n\n"
+            if _tg_len(cur) + _tg_len(sep + piece) > TG_LIMIT:
                 messages.append(cur)
-                cur = p
+                cur = piece if first else f"{header} <i>(далі)</i>\n\n{block}"
             else:
-                cur = f"{cur}\n\n{p}" if cur else p
-    if cur:
-        messages.append(cur)
+                cur = f"{cur}{sep}{piece}"
+            first = False
+    messages.append(cur)
+    messages[-1] += f"\n\n<i>Кінець випуску · {digest_id}</i>"
     return "\n".join(md) + "\n", messages
+
+
+def load_digest(con, digest_id: str | None):
+    """Rebuild render() input for a past digest from the log (latest digest by default)."""
+    d = con.sql("SELECT digest_id, created_at, highlights_uk FROM digests "
+                + ("WHERE digest_id = ? " if digest_id else "")
+                + "ORDER BY created_at DESC LIMIT 1", params=[digest_id] if digest_id else None).fetchall()
+    if not d:
+        raise SystemExit(f"digest not found: {digest_id or '(none yet)'}")
+    d = d[0]
+    rows = con.sql("""
+        SELECT di.item_id, c.rubric, di.rubric = 'headline' AS headline, c.title_uk, c.summary_uk,
+               c.importance, c.version,
+               (SELECT list(u.url ORDER BY u.recorded_at) FROM item_urls u WHERE u.item_id = di.item_id)
+        FROM digest_items di JOIN current_items c USING (item_id)
+        WHERE di.digest_id = ? ORDER BY di.position""", params=[d[0]]).fetchall()
+    items = []
+    for item_id, rubric, headline, t, s, imp, ver, urls in rows:
+        seen, uniq = set(), []
+        for u in urls or []:
+            if canonical_url(u) not in seen:
+                seen.add(canonical_url(u)); uniq.append(u)
+        items.append((item_id, rubric, headline,
+                      {"title_uk": t, "summary_uk": s, "importance": imp, "urls": uniq},
+                      "updated" if ver > 1 else "created"))
+    return d[0], d[1], d[2], items
+
+
+def cmd_preview(args) -> int:
+    """Render a past digest with the current layout; optionally send it (not logged as a delivery)."""
+    con = connect()
+    digest_id, created, highlights, items = load_digest(con, args.digest)
+    _, msgs = render(items, highlights or "", created.astimezone(KYIV), digest_id, style=args.style)
+    if not args.send:
+        print("\n\n=====\n\n".join(msgs))
+        return 0
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set")
+        return 3
+    if args.note:
+        msgs = [f"<i>{html.escape(args.note)}</i>"] + msgs
+    ids, err = tg_send_all(token, chat, msgs)
+    print(f"preview sent {len(ids)}/{len(msgs)}" + (f"; error: {err}" if err else ""))
+    return 0 if err is None else 1
 
 
 # ---------------------------------------------------------------- send
 
-def cmd_send(args) -> int:
-    payload = json.loads((RUN / "telegram.json").read_text())
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID")
-    t = now_utc()
-    if not token or not chat:
-        print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set: delivery skipped")
-        append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
-                               "ok": False, "message_ids": [], "error": "not configured"}],
-               payload["run_id"])
-        return 3
+def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], str | None]:
+    """Send messages in order; only the first one notifies, the rest arrive silently."""
     ids, err = [], None
-    for m in payload["messages"]:
+    for i, m in enumerate(messages):
         body = json.dumps({"chat_id": chat, "text": m, "parse_mode": "HTML",
+                           "disable_notification": i > 0,
                            "link_preview_options": {"is_disabled": True}}).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
                                      headers={"Content-Type": "application/json"})
@@ -466,6 +553,21 @@ def cmd_send(args) -> int:
         except Exception as e:
             err = f"{type(e).__name__}: {e}"[:300]
             break
+    return ids, err
+
+
+def cmd_send(args) -> int:
+    payload = json.loads((RUN / "telegram.json").read_text())
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID")
+    t = now_utc()
+    if not token or not chat:
+        print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set: delivery skipped")
+        append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
+                               "ok": False, "message_ids": [], "error": "not configured"}],
+               payload["run_id"])
+        return 3
+    ids, err = tg_send_all(token, chat, payload["messages"])
     append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
                            "ok": err is None, "message_ids": ids, "error": err}], payload["run_id"])
     print(f"sent {len(ids)}/{len(payload['messages'])} message(s)" + (f"; error: {err}" if err else ""))
@@ -618,6 +720,12 @@ def main() -> int:
     i.add_argument("file")
     i.set_defaults(fn=cmd_ingest)
     sub.add_parser("send").set_defaults(fn=cmd_send)
+    pv = sub.add_parser("preview")
+    pv.add_argument("--digest", help="digest_id, default: latest")
+    pv.add_argument("--style", choices=["cards", "list"], default=None)
+    pv.add_argument("--send", action="store_true", help="send to Telegram (not logged)")
+    pv.add_argument("--note", help="italic line sent before the preview")
+    pv.set_defaults(fn=cmd_preview)
     sub.add_parser("embed").set_defaults(fn=cmd_embed)
     s = sub.add_parser("search")
     s.add_argument("query")
