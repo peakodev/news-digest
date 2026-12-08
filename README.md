@@ -29,5 +29,5 @@ SELECT * FROM read_parquet('data/items/**/*.parquet', union_by_name = true);
 ```
 
 ## Семантичний пошук
-`pip install fastembed && python scripts/nd.py embed` рахує вектори (`intfloat/multilingual-e5-small`,
+`pip install fastembed && python scripts/nd.py embed` рахує вектори (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`,
 384 виміри) у таблицю `embeddings`; `search` тоді поєднує BM25 і косинусну близькість (RRF).

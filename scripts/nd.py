@@ -42,7 +42,7 @@ SCHEMA = ROOT / "schema" / "tables.sql"
 SOURCES = Path(os.environ.get("ND_SOURCES", ROOT / "config" / "sources.toml"))
 KYIV = ZoneInfo("Europe/Kyiv")
 UTC = dt.timezone.utc
-EMBED_MODEL = os.environ.get("ND_EMBED_MODEL", "intfloat/multilingual-e5-small")
+EMBED_MODEL = os.environ.get("ND_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
 TABLES = [
     "runs", "source_status", "raw_fetches", "items", "item_urls", "item_events",
