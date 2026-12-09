@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -393,7 +394,8 @@ def _host(u: str) -> str:
 
 
 TG_LIMIT = 3900          # Telegram allows 4096 chars after entity parsing; keep a margin
-TG_STYLE = os.environ.get("ND_TG_STYLE", "cards")   # cards | list
+TG_STYLE = os.environ.get("ND_TG_STYLE", "messages")   # messages | cards | list
+TG_STYLES = ["messages", "cards", "list"]
 
 
 def _tg_len(m: str) -> int:
@@ -464,6 +466,27 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     cover = f"📰 <b>{html.escape(head)}</b>\n<i>{n_total} новин</i>  {counts}"
     if highlights:
         cover += f"\n\n<blockquote>{html.escape(highlights)}</blockquote>"
+    if style == "messages":
+        messages: list = [cover]
+    ending = (f"✅ <b>Кінець випуску</b> · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}\n"
+              f"<i>Новин: {n_total}. Попросити деталі: «розкажи більше про №N».</i>")
+    if style == "messages":
+        # one message per item: easy to copy, forward or reply to; the article's own link preview
+        # (with its picture) is shown under the text, large for headlines, small for the rest
+        n = 0
+        for key in RUBRIC_ORDER:
+            for item_id, it, ev in groups[key]:
+                n += 1
+                mark = "🔄 " if ev == "updated" else ""
+                text = (f"{RUBRICS[key]} · <b>№{n}</b>\n\n"
+                        f"<b>{mark}{html.escape(it.get('title_uk', ''))}</b>\n\n"
+                        f"{html.escape(it.get('summary_uk', ''))}\n\n"
+                        f"🔗 {_tg_links(it['urls'])}")
+                messages.append({"text": text, "preview_url": it["urls"][0] if it["urls"] else None,
+                                 "large": key == "headline"})
+        messages.append(ending)
+        return "\n".join(md) + "\n", messages
+
     # pack: rubric sections follow each other; a message never ends on a bare rubric header
     messages, cur, n = [], cover, 0
     for key in RUBRIC_ORDER:
@@ -484,7 +507,7 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
                 cur = f"{cur}{sep}{piece}"
             first = False
     messages.append(cur)
-    messages[-1] += f"\n\n<i>Кінець випуску · {digest_id}</i>"
+    messages[-1] += "\n\n" + ending
     return "\n".join(md) + "\n", messages
 
 
@@ -520,7 +543,7 @@ def cmd_preview(args) -> int:
     digest_id, created, highlights, items = load_digest(con, args.digest)
     _, msgs = render(items, highlights or "", created.astimezone(KYIV), digest_id, style=args.style)
     if not args.send:
-        print("\n\n=====\n\n".join(msgs))
+        print("\n\n=====\n\n".join(m if isinstance(m, str) else f"{m['text']}\n[preview: {m['preview_url']} {'large' if m['large'] else 'small'}]" for m in msgs))
         return 0
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
@@ -539,20 +562,42 @@ def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], 
     """Send messages in order; only the first one notifies, the rest arrive silently."""
     ids, err = [], None
     for i, m in enumerate(messages):
-        body = json.dumps({"chat_id": chat, "text": m, "parse_mode": "HTML",
+        # a message is plain HTML text, or {"text", "preview_url", "large"} for an item with a preview
+        if isinstance(m, str):
+            m = {"text": m}
+        preview = {"is_disabled": True}
+        if m.get("preview_url"):
+            preview = {"url": m["preview_url"],
+                       "prefer_large_media" if m.get("large") else "prefer_small_media": True}
+        body = json.dumps({"chat_id": chat, "text": m["text"], "parse_mode": "HTML",
                            "disable_notification": i > 0,
-                           "link_preview_options": {"is_disabled": True}}).encode()
-        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
-                                     headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                ids.append(str(json.loads(r.read())["result"]["message_id"]))
-        except urllib.error.HTTPError as e:
-            err = f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}"
+                           "link_preview_options": preview}).encode()
+        for attempt in range(3):
+            req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    ids.append(str(json.loads(r.read())["result"]["message_id"]))
+                err = None
+                break
+            except urllib.error.HTTPError as e:
+                raw = e.read()[:300].decode(errors="replace")
+                err = f"HTTP {e.code}: {raw}"
+                if e.code == 429:   # flood control: wait as told and retry
+                    try:
+                        wait = json.loads(raw)["parameters"]["retry_after"]
+                    except Exception:
+                        wait = 5
+                    time.sleep(min(int(wait), 60) + 1)
+                    continue
+                break
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"[:300]
+                break
+        if err:
             break
-        except Exception as e:
-            err = f"{type(e).__name__}: {e}"[:300]
-            break
+        if len(messages) > 5:
+            time.sleep(1.1)   # stay under Telegram's ~1 message/second per chat
     return ids, err
 
 
@@ -722,7 +767,7 @@ def main() -> int:
     sub.add_parser("send").set_defaults(fn=cmd_send)
     pv = sub.add_parser("preview")
     pv.add_argument("--digest", help="digest_id, default: latest")
-    pv.add_argument("--style", choices=["cards", "list"], default=None)
+    pv.add_argument("--style", choices=TG_STYLES, default=None)
     pv.add_argument("--send", action="store_true", help="send to Telegram (not logged)")
     pv.add_argument("--note", help="italic line sent before the preview")
     pv.set_defaults(fn=cmd_preview)
