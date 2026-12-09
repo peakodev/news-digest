@@ -64,6 +64,10 @@ RUBRICS = {
 }
 RUBRIC_ORDER = list(RUBRICS)
 
+# When issues land in Telegram (Kyiv time). The scheduled task starts ~12 min earlier
+# (cron 48 7,12,18 * * * Europe/Kyiv); keep both in sync if the schedule changes.
+DELIVERY_TIMES = [t.strip() for t in os.environ.get("ND_DELIVERY_TIMES", "08:00,13:00,19:00").split(",") if t.strip()]
+
 UA_MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
              "серпня", "вересня", "жовтня", "листопада", "грудня"]
 
@@ -429,6 +433,30 @@ def _tg_item(n: int, it: dict, ev: str, style: str) -> str:
     return f"<blockquote>{title}\n{summary}\n{links}</blockquote>"
 
 
+def next_issue(when: dt.datetime) -> dt.datetime:
+    """Approximate delivery time of the next issue after one created at `when` (Kyiv).
+
+    A slot counts as "next" only if it is at least an hour away, so an issue sent at 07:52
+    points to 13:00, not to its own 08:00 slot.
+    """
+    when = when.astimezone(KYIV)
+    slots = sorted(dt.time.fromisoformat(t) for t in DELIVERY_TIMES)
+    for days in range(3):
+        day = when.date() + dt.timedelta(days=days)
+        for t in slots:
+            cand = dt.datetime.combine(day, t, tzinfo=KYIV)
+            if cand - when >= dt.timedelta(hours=1):
+                return cand
+    raise ValueError("DELIVERY_TIMES is empty")
+
+
+def next_issue_line(when: dt.datetime) -> str:
+    nxt = next_issue(when)
+    delta = (nxt.date() - when.astimezone(KYIV).date()).days
+    day = {0: "сьогодні", 1: "завтра"}.get(delta, f"{nxt.day} {UA_MONTHS[nxt.month-1]}")
+    return f"⏰ Чекайте з нетерпінням: наступний випуск {day} близько {nxt:%H:%M} (за Києвом)."
+
+
 def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, style: str | None = None):
     """Return (markdown archive, list of Telegram HTML messages).
 
@@ -469,7 +497,8 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     if style == "messages":
         messages: list = [cover]
     ending = (f"✅ <b>Кінець випуску</b> · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}\n"
-              f"<i>Новин: {n_total}. Попросити деталі: «розкажи більше про №N».</i>")
+              f"<i>Новин: {n_total}. Попросити деталі: «розкажи більше про №N».</i>\n\n"
+              f"{html.escape(next_issue_line(when))}")
     if style == "messages":
         # one message per item: easy to copy, forward or reply to; the article's own link preview
         # (with its picture) is shown under the text, large for headlines, small for the rest
