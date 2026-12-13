@@ -549,29 +549,54 @@ TG_STYLE = os.environ.get("ND_TG_STYLE", "messages")   # messages | cards | list
 TG_STYLES = ["messages", "cards", "list"]
 
 
-# "Discuss" buttons under each item (messages style): open a new Claude Code session with this
-# repository and a prefilled prompt, or copy a short prompt to paste into any Claude.
-# Only the item id and title go into the link: no secrets. ND_DISCUSS=0 turns the buttons off.
+# "Discuss" buttons under each item (messages style). The prompt carries the news itself
+# (title, short summary, article links), so Claude reads the article and talks about it:
+# no lookup in our log is needed. Only public text goes into the link: no secrets.
+# ND_DISCUSS=0 turns the buttons off; ND_DISCUSS_REPO=owner/name also attaches a repository.
 DISCUSS = os.environ.get("ND_DISCUSS", "1") != "0"
-DISCUSS_REPO = os.environ.get("ND_DISCUSS_REPO", "peakodev/news-digest")
+DISCUSS_REPO = os.environ.get("ND_DISCUSS_REPO", "")
+DISCUSS_URL_LIMIT = 4000   # keep the button URL well below what Telegram and the app accept
 
 
-def discuss_prompt(item_id: str, title: str, full: bool = True) -> str:
-    base = f"Обговоримо новину {item_id} з Брехунця: «{title}»."
-    if not full:   # copy_text button allows 1-256 characters
-        return base if len(base) <= 256 else base[:254] + "»."
-    return (base + f" Дістань її з логу (python scripts/nd.py show {item_id}), поясни простими "
-            "словами, чому це важливо, і чекай моїх запитань.")
+def discuss_prompt(it: dict, summary: bool = True) -> str:
+    title = it.get("title_uk", "")
+    urls = [u for u in it.get("urls", [])][:3]
+    parts = [f"Давай обговоримо новину «{title}»."]
+    if summary and it.get("summary_uk"):
+        parts.append(f"Коротко: {it['summary_uk']}")
+    if urls:
+        parts.append("Прочитай статтю: " + " ".join(urls))
+    parts.append("Поясни простими словами, що сталося і чому це важливо, і чекай моїх запитань.")
+    return "\n\n".join(parts)
 
 
-def discuss_buttons(item_id: str, title: str) -> dict | None:
+def discuss_copy_text(it: dict) -> str:
+    """copy_text button allows 1-256 characters: title + the primary link."""
+    url = (it.get("urls") or [""])[0]
+    title = it.get("title_uk", "")
+    room = 256 - len(url) - len("Обговоримо новину «»: ")
+    if len(title) > room:
+        title = title[:max(room - 1, 0)] + "…"
+    text = f"Обговоримо новину «{title}»: {url}" if url else f"Обговоримо новину «{title}»"
+    return text[:256]
+
+
+def discuss_url(it: dict) -> str:
+    base = "https://claude.ai/code/new?"
+    if DISCUSS_REPO:
+        base += "repo=" + urllib.parse.quote(DISCUSS_REPO, safe="") + "&"
+    url = base + "q=" + urllib.parse.quote(discuss_prompt(it), safe="")
+    if len(url) > DISCUSS_URL_LIMIT:   # very long summary: drop it, Claude reads the article anyway
+        url = base + "q=" + urllib.parse.quote(discuss_prompt(it, summary=False), safe="")
+    return url
+
+
+def discuss_buttons(it: dict) -> dict | None:
     if not DISCUSS:
         return None
-    url = ("https://claude.ai/code/new?repo=" + urllib.parse.quote(DISCUSS_REPO, safe="")
-           + "&q=" + urllib.parse.quote(discuss_prompt(item_id, title), safe=""))
     return {"inline_keyboard": [[
-        {"text": "💬 Обговорити з Claude", "url": url},
-        {"text": "📋 Скопіювати запит", "copy_text": {"text": discuss_prompt(item_id, title, full=False)}},
+        {"text": "💬 Обговорити з Claude", "url": discuss_url(it)},
+        {"text": "📋 Скопіювати запит", "copy_text": {"text": discuss_copy_text(it)}},
     ]]}
 
 
@@ -661,7 +686,7 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
                         f"🔗 {_tg_links(it['urls'])}")
                 messages.append({"text": text, "preview_url": it["urls"][0] if it["urls"] else None,
                                  "large": key == "headline",
-                                 "buttons": discuss_buttons(item_id, it.get("title_uk", ""))})
+                                 "buttons": discuss_buttons(it)})
         messages.append(ending)
         return "\n".join(md) + "\n", messages
 
