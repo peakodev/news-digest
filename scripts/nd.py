@@ -190,6 +190,56 @@ def fetch(url: str, timeout: int = 25) -> tuple[int, bytes]:
         return r.status, r.read()
 
 
+def fetch_feed(url: str, feedparser, attempts: int = 2):
+    """Fetch and parse a feed, retrying once: some feeds (DeepMind) intermittently send broken XML,
+    others (ain.ua) time out now and then. 4xx errors other than 429 are not retried."""
+    last: Exception | None = None
+    for i in range(attempts):
+        if i:
+            time.sleep(3)
+        try:
+            code, body = fetch(url)
+            feed = feedparser.parse(body)
+            if feed.bozo and not feed.entries:
+                raise ValueError(f"unparseable feed: {feed.bozo_exception}")
+            return code, feed
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code != 429 and e.code < 500:
+                break
+        except Exception as e:  # network, timeout, parse
+            last = e
+    raise last
+
+
+A_TAG = re.compile(r"<a\s([^>]*?)href=[\"']([^\"'#]+)[\"']([^>]*)>(.*?)</a>", re.S | re.I)
+
+
+def page_links(base: str, body: str, pattern: str) -> list[tuple[str, str]]:
+    """(url, title) pairs in page order for links whose absolute URL matches `pattern`.
+    The same URL often appears several times (image + headline); the longest text wins."""
+    rx = re.compile(pattern)
+    order: list[str] = []
+    titles: dict[str, str] = {}
+    for pre, href, post, inner in A_TAG.findall(body):
+        url = urllib.parse.urljoin(base, html.unescape(href.strip()))
+        if not rx.search(url):
+            continue
+        text = strip_html(inner, 300)
+        if not text:
+            m = re.search(r'(?:aria-label|title)=["\']([^"\']+)', pre + post)
+            text = html.unescape(m.group(1)).strip() if m else ""
+        if url not in titles:
+            order.append(url)
+            titles[url] = text
+        elif len(text) > len(titles[url]):
+            titles[url] = text
+    def slug_title(u: str) -> str:
+        last = [x for x in urllib.parse.urlsplit(u).path.split("/") if x][-1:] or [""]
+        return re.sub(r"[-_]+", " ", re.sub(r"\.html?$", "", last[0])).strip()
+    return [(u, (titles[u] if len(titles[u]) >= 25 else slug_title(u) or titles[u])[:200]) for u in order]
+
+
 def cmd_collect(args) -> int:
     import feedparser
 
@@ -210,11 +260,8 @@ def cmd_collect(args) -> int:
         st = {"run_id": run_id, "source_id": s["id"], "fetched_at": now_utc(), "ok": False,
               "http_status": None, "entries": 0, "error": None}
         try:
-            code, body = fetch(s["url"])
+            code, feed = fetch_feed(s["url"], feedparser)
             st["http_status"] = code
-            feed = feedparser.parse(body)
-            if feed.bozo and not feed.entries:
-                raise ValueError(f"unparseable feed: {feed.bozo_exception}")
             st["ok"] = True
             st["entries"] = len(feed.entries)
         except urllib.error.HTTPError as e:
@@ -253,18 +300,81 @@ def cmd_collect(args) -> int:
                                "published_at": pub.isoformat() if pub else None,
                                "snippet": snippet})
 
-    # Recent items, so Claude can tell "same event, other outlet" and "update to a story".
-    recent = con.execute("""
-        SELECT item_id, rubric, title_uk, title_orig, summary_uk, entities, first_seen_at
-        FROM current_items WHERE first_seen_at >= now() - INTERVAL 4 DAY
+    # Pages without RSS: the script reads the ones with a link_pattern; the rest (blocked for
+    # scripts, e.g. GitHub releases) stay in page_sources for Claude to read with WebFetch.
+    known_pages = {r[0]: set() for r in con.execute("SELECT DISTINCT source_id FROM raw_fetches").fetchall()}
+    for r in con.execute("SELECT source_id, canonical_url FROM raw_fetches").fetchall():
+        known_pages[r[0]].add(r[1])
+    pages = []
+    for s in sources:
+        if s["type"] != "page":
+            continue
+        if not s.get("link_pattern"):
+            pages.append({"source_id": s["id"], "name": s["name"], "url": s["url"],
+                          "rubric_hint": s["rubric"], "priority": s.get("priority", 2)})
+            continue
+        st = {"run_id": run_id, "source_id": s["id"], "fetched_at": now_utc(), "ok": False,
+              "http_status": None, "entries": 0, "error": None}
+        try:
+            code, body = fetch(s["url"])
+            st["http_status"] = code
+            links = page_links(s["url"], body.decode("utf-8", "replace"), s["link_pattern"])
+            if not links:
+                raise ValueError("no links matched link_pattern (page layout changed?)")
+            st["ok"], st["entries"] = True, len(links)
+        except urllib.error.HTTPError as e:
+            st["http_status"], st["error"] = e.code, str(e)[:300]
+        except Exception as e:
+            st["error"] = f"{type(e).__name__}: {e}"[:300]
+        status_rows.append(st)
+        if not st["ok"]:  # Claude reads it by hand this time
+            pages.append({"source_id": s["id"], "name": s["name"], "url": s["url"],
+                          "rubric_hint": s["rubric"], "priority": s.get("priority", 2)})
+            continue
+        first_time = s["id"] not in known_pages
+        prev = known_pages.get(s["id"], set())
+        # First scrape of a page: record every link as the baseline and offer none of them,
+        # since most are old; Claude checks the page by hand this one time.
+        cap = 0 if first_time else int(s.get("max_new", 8))
+        if first_time:
+            pages.append({"source_id": s["id"], "name": s["name"], "url": s["url"],
+                          "rubric_hint": s["rubric"], "priority": s.get("priority", 2),
+                          "note": "first scripted read: baseline recorded, check by hand once"})
+        shown = 0
+        for link, title in links:
+            cu = canonical_url(link)
+            if cu in prev or cu in batch_seen:
+                continue
+            batch_seen.add(cu)
+            fid = short_hash(run_id + cu, 12)
+            raw_rows.append({"fetch_id": fid, "run_id": run_id, "source_id": s["id"],
+                             "fetched_at": st["fetched_at"], "url": link, "canonical_url": cu,
+                             "title": title, "published_at": None, "snippet": None})
+            if cu in seen or shown >= cap:
+                continue  # recorded so it is not offered again, but not a candidate
+            shown += 1
+            candidates.append({"fetch_id": fid, "source_id": s["id"], "source": s["name"],
+                               "rubric_hint": s["rubric"], "priority": s.get("priority", 2),
+                               "title": title, "url": link, "canonical_url": cu,
+                               "published_at": None, "snippet": "", "from_page": True})
+
+    # Dedup context. Each candidate gets the few most similar logged items (embeddings), so
+    # Claude does not have to read every recent summary; recent_titles is a compact fallback.
+    recent = con.execute(f"""
+        SELECT item_id, rubric, title_uk, title_orig, summary_uk, first_seen_at
+        FROM current_items WHERE first_seen_at >= now() - INTERVAL {int(args.similar_days)} DAY
         ORDER BY first_seen_at DESC
     """).fetchall()
-    recent_items = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2], "title_orig": r[3],
-                     "summary_uk": r[4], "entities": r[5], "first_seen_at": str(r[6])}
-                    for r in recent]
-
-    pages = [{"source_id": s["id"], "name": s["name"], "url": s["url"], "rubric_hint": s["rubric"],
-              "priority": s.get("priority", 2)} for s in sources if s["type"] == "page"]
+    similar_ok = attach_similar(con, candidates, recent, args)
+    cutoff = started - dt.timedelta(hours=args.recent_hours)
+    recent_titles = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2]}
+                     for r in recent if parse_ts(r[5]) and parse_ts(r[5]) >= cutoff]
+    if not similar_ok:  # no vectors: fall back to every recent title (still no summaries)
+        recent_titles = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2]} for r in recent]
+    for c in candidates:
+        if c.get("snippet") and len(c["snippet"]) > args.snippet_chars:
+            c["snippet"] = c["snippet"][:args.snippet_chars] + "…"
+        c.pop("canonical_url", None)
 
     append("source_status", status_rows, run_id)
     append("raw_fetches", raw_rows, run_id)
@@ -275,15 +385,56 @@ def cmd_collect(args) -> int:
     RUN.mkdir(exist_ok=True)
     candidates.sort(key=lambda c: (c["priority"], c["published_at"] or ""))
     out = {"run_id": run_id, "since": since.isoformat(), "collected_at": started.isoformat(),
-           "candidates": candidates, "page_sources": pages, "recent_items": recent_items,
+           "candidates": candidates, "page_sources": pages, "recent_titles": recent_titles,
+           "similar_by": EMBED_MODEL if similar_ok else None,
            "failed_sources": [s["source_id"] for s in status_rows if not s["ok"]]}
     (RUN / "candidates.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str))
     ok = sum(1 for s in status_rows if s["ok"])
     print(f"run {run_id}: {ok}/{len(status_rows)} feeds ok, {len(candidates)} new candidates, "
-          f"{len(pages)} page sources to check, {len(recent_items)} recent items for dedup")
+          f"{len(pages)} page sources for WebFetch, {len(recent_titles)} recent titles, "
+          f"similar items {'attached' if similar_ok else 'NOT attached (no embeddings)'}")
     if out["failed_sources"]:
         print("failed:", ", ".join(out["failed_sources"]))
     return 0
+
+
+def attach_similar(con, candidates: list[dict], recent: list, args) -> bool:
+    """Give each candidate up to args.similar_k logged items whose embedding is close to it.
+    Vectors of logged items come from data/embeddings; missing ones are computed on the fly
+    (not stored: `embed` does that after ingest). Returns False when fastembed is unavailable."""
+    if not candidates or not recent:
+        return bool(recent) or not candidates
+    try:
+        import numpy as np
+        emb = _embedder()
+    except Exception as e:
+        print(f"similar items skipped: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+    if emb is None:
+        print("similar items skipped: fastembed is not installed", file=sys.stderr)
+        return False
+    pre = "passage: " if "e5" in EMBED_MODEL else ""
+    stored = {r[0]: r[1] for r in con.execute(
+        "SELECT item_id, vec FROM embeddings WHERE model = ?", [EMBED_MODEL]).fetchall()}
+    missing = [r for r in recent if r[0] not in stored]
+    try:
+        if missing:
+            for r, v in zip(missing, emb.embed([pre + item_text((r[0], r[3], r[2], r[4])) for r in missing])):
+                stored[r[0]] = v
+        cand_vecs = list(emb.embed([pre + f"{c['title']}. {c.get('snippet') or ''}"[:600] for c in candidates]))
+    except Exception as e:
+        print(f"similar items skipped: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+    R = np.array([stored[r[0]] for r in recent], dtype=np.float32)
+    R /= np.linalg.norm(R, axis=1, keepdims=True) + 1e-9
+    C = np.array(cand_vecs, dtype=np.float32)
+    C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
+    S = C @ R.T
+    for c, row in zip(candidates, S):
+        top = [int(i) for i in np.argsort(-row)[:args.similar_k] if row[i] >= args.similar_min]
+        c["similar"] = [{"item_id": recent[i][0], "title_uk": recent[i][2], "sim": round(float(row[i]), 2)}
+                        for i in top]
+    return True
 
 
 # ---------------------------------------------------------------- ingest + render
@@ -760,6 +911,11 @@ def main() -> int:
     c = sub.add_parser("collect")
     c.add_argument("--hours", type=int, default=24, help="look-back when there is no previous run")
     c.add_argument("--max-age-hours", type=int, default=72, help="ignore entries older than this")
+    c.add_argument("--similar-days", type=int, default=4, help="look for similar logged items this far back")
+    c.add_argument("--similar-k", type=int, default=3, help="similar logged items per candidate")
+    c.add_argument("--similar-min", type=float, default=0.5, help="minimum cosine similarity to list")
+    c.add_argument("--recent-hours", type=int, default=36, help="recent_titles window")
+    c.add_argument("--snippet-chars", type=int, default=300, help="snippet length in candidates.json")
     c.set_defaults(fn=cmd_collect)
     i = sub.add_parser("ingest")
     i.add_argument("file")
