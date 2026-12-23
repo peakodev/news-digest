@@ -1,0 +1,13 @@
+{
+  "name": "Брехунець",
+  "short_name": "Брехунець",
+  "lang": "uk",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FCFDFD",
+  "theme_color": "#3E5C76",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
