@@ -32,7 +32,8 @@
 5. Запиши `run/selection.json` (формат нижче) і виконай `python scripts/nd.py ingest run/selection.json`.
 6. `python scripts/nd.py send` (код виходу 3 означає, що Telegram ще не налаштований; тоді просто повідом про це).
 7. `python scripts/nd.py embed || true` (семантичні вектори; якщо модель не завантажилась, не зупиняйся).
-8. `git add -A && git commit -m "digest <run_id>" && git push`.
+8. `git add -A && git commit -m "digest <run_id>" && git push`. Далі workflow `site` сам переносить випуск у `main` і оновлює сайт;
+   він приймає лише нові файли в `data/` і `digests/`, тому нічого іншого в цей коміт не додавай.
 9. Коротко звітуй: скільки кандидатів, скільки items, які фіди впали, чи доставлено.
 
 ### Формат `run/selection.json`

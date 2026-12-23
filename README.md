@@ -8,6 +8,9 @@
 збирає RSS (`config/sources.toml`) і вебпошук, відкидає вже бачене, групує, пише самарі, дописує лог,
 рендерить випуск у `digests/YYYY/MM/DD-HHMM.md` і надсилає його в Telegram.
 
+## Архітектура
+Документація за Spec Driven Development: [`docs/`](docs/sdd-adoption.md), починай із [карти архітектури](docs/architecture-map.md).
+
 ## Дані
 ```
 data/<table>/date=YYYY-MM-DD/<run_id>-N.parquet   # нічого не перезаписується
@@ -26,6 +29,25 @@ python scripts/nd.py export-db news.duckdb && duckdb -ui news.duckdb
 Або напряму, без скрипта:
 ```sql
 SELECT * FROM read_parquet('data/items/**/*.parquet', union_by_name = true);
+```
+
+## Сайт
+Приватна стрічка випусків ([`docs/features/site`](docs/features/site/spec.md)). Після кожного випуску workflow `site`
+переносить лог у `main`, збирає сайт і викладає його в Cloudflare. Без захисту Cloudflare Access новини не публікуються.
+
+Налаштувати один раз, саме в такому порядку:
+1. [Cloudflare](https://dash.cloudflare.com): відкрий Workers & Pages (так з'явиться адреса `*.workers.dev`) і Zero Trust (обери назву команди, безкоштовний план).
+2. GitHub → Settings → Developer settings → [OAuth Apps](https://github.com/settings/developers) → New OAuth app.
+   Homepage: `https://<команда>.cloudflareaccess.com`, callback: `https://<команда>.cloudflareaccess.com/cdn-cgi/access/callback`.
+3. Zero Trust → Integrations → Identity providers → Add → GitHub: встав Client ID і Client secret.
+4. Workers & Pages → Protect all Workers. У Zero Trust → Access залиш у цьому застосунку лише вхід через GitHub і правило Allow зі своєю адресою пошти.
+5. Cloudflare → API tokens: токен із шаблону Edit Cloudflare Workers лише для свого акаунта.
+6. Репозиторій → Settings → Secrets and variables → Actions: `CLOUDFLARE_API_TOKEN` і `CLOUDFLARE_ACCOUNT_ID`.
+7. Actions → site → Run workflow. Адреса сайту буде в підсумку запуску.
+
+Локально:
+```bash
+python scripts/export_site.py && cd site && npm ci && npm run dev
 ```
 
 ## Семантичний пошук

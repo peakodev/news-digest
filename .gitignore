@@ -3,3 +3,10 @@ run/
 *.duckdb.wal
 __pycache__/
 .venv/
+.claude/*.local.md
+.worktrees/
+node_modules/
+site/dist/
+site/.astro/
+site/.wrangler/
+site/public/data/
