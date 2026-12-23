@@ -1,6 +1,6 @@
 name: site
 
-# A digest run can push only to its own branch. This workflow brings the issue into main and rebuilds the website.
+# A digest run in a Claude session can push only to its own branch. This workflow brings the issue into main and rebuilds the website.
 on:
   push:
     branches: ["claude/project-thread-*"]
@@ -8,6 +8,12 @@ on:
   pull_request: # builds and tests the change, deploys nothing
     paths: ["site/**", "scripts/**", "tests/**", ".github/workflows/site.yml"]
   workflow_dispatch:
+  workflow_call: # from "digest", after it put an issue into main
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
 
 permissions:
   contents: read

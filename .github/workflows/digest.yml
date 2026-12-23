@@ -1,0 +1,160 @@
+name: digest
+
+# One issue: collect -> edit (Claude) -> record -> send -> site.
+# Claude reads strangers' pages, so its job holds no Telegram token and cannot push.
+on:
+  schedule: # the issue is due at 08:00, 13:00 and 19:00; GitHub often starts late
+    - cron: "33 7,12,18 * * *"
+      timezone: "Europe/Kyiv"
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: "Проба: показати випуск тут, нічого не записувати й не надсилати"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency: digest
+
+env:
+  FASTEMBED_CACHE_PATH: /tmp/fastembed_cache
+
+jobs:
+  collect:
+    # The schedule stays off until the repository variable DIGEST_IN_ACTIONS is "true".
+    if: github.event_name != 'schedule' || vars.DIGEST_IN_ACTIONS == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - &model
+        uses: actions/cache@v6
+        with:
+          path: /tmp/fastembed_cache
+          key: fastembed-minilm-l12-v2
+      - run: pip install -q -r requirements.txt
+      - run: python scripts/nd.py collect
+      - name: Pack the candidates and the new log files
+        run: git ls-files --others --exclude-standard data | tar czf collected.tgz -T - run/candidates.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: collected
+          path: collected.tgz
+          retention-days: 7
+
+  edit:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: collected
+      - run: tar xzf collected.tgz run/candidates.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install -g @anthropic-ai/claude-code@2.1.357
+      - name: Choose the news
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          DIGEST_MODEL: ${{ vars.DIGEST_MODEL }}
+        run: scripts/select_news.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: selection
+          path: run/selection.json
+          retention-days: 7
+
+  record:
+    needs: edit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - *python
+      - *model
+      - uses: actions/download-artifact@v8
+        with:
+          name: collected
+      - uses: actions/download-artifact@v8
+        with:
+          name: selection
+          path: run
+      - run: tar xzf collected.tgz && rm collected.tgz
+      - run: pip install -q -r requirements.txt
+      - run: python scripts/nd.py ingest run/selection.json
+      - run: python scripts/nd.py embed || true
+      - name: Show the issue
+        run: git ls-files --others --exclude-standard digests | xargs cat >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: messages
+          path: run/telegram.json
+          retention-days: 7
+      - name: Put the issue into main
+        if: ${{ !inputs.trial }}
+        run: scripts/push_log.sh "digest $(jq -r .run_id run/telegram.json)"
+
+  send:
+    needs: record
+    if: ${{ !inputs.trial }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # The latest main holds earlier deliveries, so a re-run of this job goes on where it stopped.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - *python
+      - uses: actions/download-artifact@v8
+        with:
+          name: messages
+          path: run
+      - run: pip install -q "duckdb>=1.4"
+      - name: Send to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          for pause in 20 60 0; do
+            code=0
+            python scripts/nd.py send || code=$?
+            [ "$code" = 1 ] || exit "$code"
+            sleep "$pause"
+          done
+          exit 1
+      - name: Log the delivery
+        if: ${{ !cancelled() }}
+        run: scripts/push_log.sh "delivery $(jq -r .run_id run/telegram.json)"
+
+  site:
+    needs: record
+    if: ${{ !inputs.trial }}
+    permissions:
+      contents: write # asked for by the "log" job of that workflow, which does not run here
+    uses: ./.github/workflows/site.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
