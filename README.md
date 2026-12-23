@@ -47,13 +47,16 @@ Workflow `digest` проводить випуск без сесії Claude: зб
 переносить лог у `main`, збирає сайт і викладає його в Cloudflare. Без захисту Cloudflare Access новини не публікуються.
 
 Налаштувати один раз, саме в такому порядку:
+0. Власний домен, якщо потрібен: у [Cloudflare](https://dash.cloudflare.com) Domains → Onboard a domain → безкоштовний план.
+   Звір перелік DNS-записів зі старим сервером імен, вимкни DNSSEC, якщо він увімкнений, і в реєстратора заміни сервери імен
+   на ті, що дав Cloudflare. Переносити треба весь домен: окремий піддомен дозволено лише на Enterprise. Дочекайся статусу Active.
 1. [Cloudflare](https://dash.cloudflare.com): відкрий Workers & Pages (так з'явиться адреса `*.workers.dev`) і Zero Trust (обери назву команди, безкоштовний план).
 2. GitHub → Settings → Developer settings → [OAuth Apps](https://github.com/settings/developers) → New OAuth app.
    Homepage: `https://<команда>.cloudflareaccess.com`, callback: `https://<команда>.cloudflareaccess.com/cdn-cgi/access/callback`.
 3. Zero Trust → Integrations → Identity providers → Add → GitHub: встав Client ID і Client secret.
 4. Workers & Pages → Protect all Workers. У Zero Trust → Access залиш у цьому застосунку лише вхід через GitHub і правило Allow зі своєю адресою пошти.
-5. Cloudflare → API tokens: токен із шаблону Edit Cloudflare Workers лише для свого акаунта.
-6. Репозиторій → Settings → Secrets and variables → Actions: `CLOUDFLARE_API_TOKEN` і `CLOUDFLARE_ACCOUNT_ID`.
+5. Cloudflare → API tokens: токен із шаблону Edit Cloudflare Workers лише для свого акаунта і, якщо є, свого домену.
+6. Репозиторій → Settings → Secrets and variables → Actions: секрети `CLOUDFLARE_API_TOKEN` і `CLOUDFLARE_ACCOUNT_ID`; для власного домену ще змінна (Variables) `SITE_DOMAIN`, наприклад `news.example.com`.
 7. Actions → site → Run workflow. Адреса сайту буде в підсумку запуску.
 
 Локально:

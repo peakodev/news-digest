@@ -180,6 +180,7 @@ sequenceDiagram
 | Що | Значення | Де живе |
 |---|---|---|
 | Worker | `brekhunets`, адреса `brekhunets.<акаунт>.workers.dev` | `site/wrangler.jsonc` |
+| Власний домен | необов'язковий; його DNS має бути в Cloudflare. Access захищає обидві адреси | змінна репозиторію `SITE_DOMAIN` |
 | Запуск | пуш логу в `claude/project-thread-*` або вручну; у PR лише збірка й тести | `.github/workflows/site.yml` |
 | Секрети | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | секрети репозиторію |
 | Вхід | GitHub, список дозволених адрес пошти | Cloudflare Zero Trust |
