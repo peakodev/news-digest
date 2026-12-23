@@ -3,3 +3,5 @@ run/
 *.duckdb.wal
 __pycache__/
 .venv/
+.claude/*.local.md
+.worktrees/
