@@ -8,6 +8,9 @@
 збирає RSS (`config/sources.toml`) і вебпошук, відкидає вже бачене, групує, пише самарі, дописує лог,
 рендерить випуск у `digests/YYYY/MM/DD-HHMM.md` і надсилає його в Telegram.
 
+## Архітектура
+Документація за Spec Driven Development: [`docs/`](docs/sdd-adoption.md), починай із [карти архітектури](docs/architecture-map.md).
+
 ## Дані
 ```
 data/<table>/date=YYYY-MM-DD/<run_id>-N.parquet   # нічого не перезаписується
