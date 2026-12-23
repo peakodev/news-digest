@@ -709,8 +709,9 @@ def cmd_preview(args) -> int:
 
 # ---------------------------------------------------------------- send
 
-def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], str | None]:
-    """Send messages in order; only the first one notifies, the rest arrive silently."""
+def tg_send_all(token: str, chat: str, messages: list[str],
+                silent: bool = False) -> tuple[list[str], str | None]:
+    """Send messages in order; only the first one notifies (none if silent), the rest arrive silently."""
     ids, err = [], None
     for i, m in enumerate(messages):
         # a message is plain HTML text, or {"text", "preview_url", "large"} for an item with a preview
@@ -721,7 +722,7 @@ def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], 
             preview = {"url": m["preview_url"],
                        "prefer_large_media" if m.get("large") else "prefer_small_media": True}
         body = json.dumps({"chat_id": chat, "text": m["text"], "parse_mode": "HTML",
-                           "disable_notification": i > 0,
+                           "disable_notification": silent or i > 0,
                            "link_preview_options": preview}).encode()
         for attempt in range(3):
             req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
@@ -752,7 +753,17 @@ def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], 
     return ids, err
 
 
+def delivered(con, digest_id: str) -> tuple[int, bool]:
+    """How many messages of a digest already reached Telegram, and whether it is complete."""
+    n, done = con.execute("""
+        SELECT coalesce(sum(len(message_ids)), 0), coalesce(bool_or(ok), false)
+        FROM deliveries WHERE digest_id = ? AND channel = 'telegram'
+    """, [digest_id]).fetchone()
+    return int(n), done
+
+
 def cmd_send(args) -> int:
+    """Send the digest. A repeated call goes on from the first message that did not arrive."""
     payload = json.loads((RUN / "telegram.json").read_text())
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat = os.environ.get("TELEGRAM_CHAT_ID")
@@ -763,10 +774,15 @@ def cmd_send(args) -> int:
                                "ok": False, "message_ids": [], "error": "not configured"}],
                payload["run_id"])
         return 3
-    ids, err = tg_send_all(token, chat, payload["messages"])
+    total = len(payload["messages"])
+    before, done = delivered(connect(), payload["digest_id"])
+    if done or before >= total:
+        print(f"already sent: {before}/{total} message(s)")
+        return 0
+    ids, err = tg_send_all(token, chat, payload["messages"][before:], silent=before > 0)
     append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
                            "ok": err is None, "message_ids": ids, "error": err}], payload["run_id"])
-    print(f"sent {len(ids)}/{len(payload['messages'])} message(s)" + (f"; error: {err}" if err else ""))
+    print(f"sent {before + len(ids)}/{total} message(s)" + (f"; error: {err}" if err else ""))
     return 0 if err is None else 1
 
 

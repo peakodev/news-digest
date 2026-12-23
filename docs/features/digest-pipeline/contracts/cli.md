@@ -77,6 +77,8 @@ feature_size: M
 
 ### `run/telegram.json` — `ingest` → `send`
 
+Після знімка, 2026-12-24: повторний `send` надсилає лише ті повідомлення, яких немає в `deliveries`.
+
 `digest_id`, `run_id`, `messages[]`. Повідомлення це рядок HTML або об'єкт `text`, `preview_url`, `large`.
 Повторний `ingest` перезаписує цей файл, а в межах тієї самої хвилини й архів випуску.
 
