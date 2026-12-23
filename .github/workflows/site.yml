@@ -1,0 +1,70 @@
+name: site
+
+# A digest run can push only to its own branch. This workflow brings the issue into main and rebuilds the website.
+on:
+  push:
+    branches: [main, "claude/project-thread-*"]
+    paths: ["data/**", "site/**", "scripts/export_site.py", "scripts/deploy_site.sh", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  log:
+    if: github.event_name == 'push' && github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge the issue into main
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --quiet origin "$COMMIT"
+          scripts/merge_issue.sh "$COMMIT"
+
+  site:
+    needs: log
+    if: ${{ !cancelled() && needs.log.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A waiting build may be dropped for a newer one: every build takes the latest main.
+    concurrency: site
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: pip install -q "duckdb>=1.4"
+      - run: python -m unittest discover tests
+      - run: python scripts/export_site.py
+      - run: npm ci
+        working-directory: site
+      - run: npm run build
+        working-directory: site
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Секретів Cloudflare ще немає, тому сайт зібрано, але не опубліковано."
+            exit 0
+          fi
+          scripts/deploy_site.sh
