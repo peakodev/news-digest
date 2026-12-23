@@ -3,8 +3,10 @@ name: site
 # A digest run can push only to its own branch. This workflow brings the issue into main and rebuilds the website.
 on:
   push:
-    branches: [main, "claude/project-thread-*"]
-    paths: ["data/**", "site/**", "scripts/export_site.py", "scripts/deploy_site.sh", ".github/workflows/site.yml"]
+    branches: ["claude/project-thread-*"]
+    paths: ["data/**"]
+  pull_request: # builds and tests the change, deploys nothing
+    paths: ["site/**", "scripts/**", "tests/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +14,7 @@ permissions:
 
 jobs:
   log:
-    if: github.event_name == 'push' && github.ref_name != 'main'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -37,11 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # A waiting build may be dropped for a newer one: every build takes the latest main.
-    concurrency: site
+    concurrency: ${{ github.event_name == 'pull_request' && github.ref || 'site' }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -59,6 +61,7 @@ jobs:
       - run: npm run build
         working-directory: site
       - name: Deploy
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
