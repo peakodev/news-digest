@@ -587,7 +587,7 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     each item a separate block with a numbered bold title, 2-3 sentences and source links.
     """
     style = style or TG_STYLE
-    head = f"Дайджест · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}"
+    head = f"Брехунець · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}"
     groups: dict[str, list] = {k: [] for k in RUBRIC_ORDER}
     for item_id, rubric, headline, it, ev in digest_items:
         groups["headline" if headline else rubric].append((item_id, it, ev))
@@ -614,7 +614,7 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     # ---- Telegram
     counts = " · ".join(f"{RUBRICS[k].split(' ', 1)[0]} {len(groups[k])}"
                         for k in RUBRIC_ORDER if groups[k])
-    cover = f"📰 <b>{html.escape(head)}</b>\n<i>{n_total} новин</i>  {counts}"
+    cover = f"📻 <b>{html.escape(head)}</b>\n<i>{n_total} новин</i>  {counts}"
     if highlights:
         cover += f"\n\n<blockquote>{html.escape(highlights)}</blockquote>"
     if style == "messages":
