@@ -553,6 +553,57 @@ TG_STYLE = os.environ.get("ND_TG_STYLE", "messages")   # messages | cards | list
 TG_STYLES = ["messages", "cards", "list"]
 
 
+# "Discuss" buttons under each item (messages style). The prompt carries the news itself
+# (title, short summary, article links), so Claude reads the article and talks about it:
+# no lookup in our log is needed. Only public text goes into the link: no secrets.
+# ND_DISCUSS=0 turns the buttons off; ND_DISCUSS_REPO=owner/name also attaches a repository.
+DISCUSS = os.environ.get("ND_DISCUSS", "1") != "0"
+DISCUSS_REPO = os.environ.get("ND_DISCUSS_REPO", "")
+DISCUSS_URL_LIMIT = 4000   # keep the button URL well below what Telegram and the app accept
+
+
+def discuss_prompt(it: dict, summary: bool = True) -> str:
+    title = it.get("title_uk", "")
+    urls = [u for u in it.get("urls", [])][:3]
+    parts = [f"Давай обговоримо новину «{title}»."]
+    if summary and it.get("summary_uk"):
+        parts.append(f"Коротко: {it['summary_uk']}")
+    if urls:
+        parts.append("Прочитай статтю: " + " ".join(urls))
+    parts.append("Поясни простими словами, що сталося і чому це важливо, і чекай моїх запитань.")
+    return "\n\n".join(parts)
+
+
+def discuss_copy_text(it: dict) -> str:
+    """copy_text button allows 1-256 characters: title + the primary link."""
+    url = (it.get("urls") or [""])[0]
+    title = it.get("title_uk", "")
+    room = 256 - len(url) - len("Обговоримо новину «»: ")
+    if len(title) > room:
+        title = title[:max(room - 1, 0)] + "…"
+    text = f"Обговоримо новину «{title}»: {url}" if url else f"Обговоримо новину «{title}»"
+    return text[:256]
+
+
+def discuss_url(it: dict) -> str:
+    base = "https://claude.ai/code/new?"
+    if DISCUSS_REPO:
+        base += "repo=" + urllib.parse.quote(DISCUSS_REPO, safe="") + "&"
+    url = base + "q=" + urllib.parse.quote(discuss_prompt(it), safe="")
+    if len(url) > DISCUSS_URL_LIMIT:   # very long summary: drop it, Claude reads the article anyway
+        url = base + "q=" + urllib.parse.quote(discuss_prompt(it, summary=False), safe="")
+    return url
+
+
+def discuss_buttons(it: dict) -> dict | None:
+    if not DISCUSS:
+        return None
+    return {"inline_keyboard": [[
+        {"text": "💬 Обговорити з Claude", "url": discuss_url(it)},
+        {"text": "📋 Скопіювати запит", "copy_text": {"text": discuss_copy_text(it)}},
+    ]]}
+
+
 def _tg_len(m: str) -> int:
     """Length Telegram counts: visible text after HTML parsing, in UTF-16 code units."""
     return len(html.unescape(re.sub(r"<[^>]+>", "", m)).encode("utf-16-le")) // 2
@@ -663,7 +714,8 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
                         f"{html.escape(it.get('summary_uk', ''))}\n\n"
                         f"🔗 {_tg_links(it['urls'])}")
                 messages.append({"text": text, "preview_url": it["urls"][0] if it["urls"] else None,
-                                 "large": key == "headline"})
+                                 "large": key == "headline",
+                                 "buttons": discuss_buttons(it)})
         messages.append(ending)
         return "\n".join(md) + "\n", messages
 
@@ -723,7 +775,7 @@ def cmd_preview(args) -> int:
     digest_id, created, highlights, items = load_digest(con, args.digest)
     _, msgs = render(items, highlights or "", created.astimezone(KYIV), digest_id, style=args.style)
     if not args.send:
-        print("\n\n=====\n\n".join(m if isinstance(m, str) else f"{m['text']}\n[preview: {m['preview_url']} {'large' if m['large'] else 'small'}]" for m in msgs))
+        print("\n\n=====\n\n".join(m if isinstance(m, str) else f"{m['text']}\n[preview: {m['preview_url']} {'large' if m['large'] else 'small'}]" + (f"\n[buttons: {', '.join(b['text'] for b in m['buttons']['inline_keyboard'][0])}]" if m.get('buttons') else '') for m in msgs))
         return 0
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
@@ -749,9 +801,11 @@ def tg_send_all(token: str, chat: str, messages: list[str]) -> tuple[list[str], 
         if m.get("preview_url"):
             preview = {"url": m["preview_url"],
                        "prefer_large_media" if m.get("large") else "prefer_small_media": True}
-        body = json.dumps({"chat_id": chat, "text": m["text"], "parse_mode": "HTML",
-                           "disable_notification": i > 0,
-                           "link_preview_options": preview}).encode()
+        payload = {"chat_id": chat, "text": m["text"], "parse_mode": "HTML",
+                   "disable_notification": i > 0, "link_preview_options": preview}
+        if m.get("buttons"):
+            payload["reply_markup"] = m["buttons"]
+        body = json.dumps(payload).encode()
         for attempt in range(3):
             req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
                                          headers={"Content-Type": "application/json"})
@@ -895,6 +949,32 @@ def cmd_search(args) -> int:
 
 # ---------------------------------------------------------------- sql / export / status
 
+def cmd_show(args) -> int:
+    """Everything the log knows about one item: for discussion sessions started from Telegram."""
+    con = connect()
+    r = con.sql("""SELECT item_id, version, rubric, headline, importance, title_uk, title_orig, summary_uk,
+                          tags, entities, published_at, first_seen_at FROM current_items WHERE item_id = ?""",
+                params=[args.item_id]).fetchall()
+    if not r:
+        print(f"item not found: {args.item_id}")
+        return 1
+    (iid, ver, rub, head, imp, tuk, torig, summ, tags, ents, pub, first) = r[0]
+    print(f"{iid} (v{ver}) · {RUBRICS.get(rub, rub)}{' · headline' if head else ''} · importance {imp}")
+    print(f"{tuk}\n{torig or ''}\n\n{summ}\n")
+    print(f"tags: {', '.join(tags or [])}\nentities: {', '.join(ents or [])}")
+    print(f"published: {pub} · first seen: {first}")
+    print("urls:")
+    for (u,) in con.sql("SELECT DISTINCT url FROM item_urls WHERE item_id = ?", params=[iid]).fetchall():
+        print(f"  {u}")
+    rel = con.sql("""SELECT l.related_id, c.title_uk FROM item_links l LEFT JOIN current_items c
+                     ON c.item_id = l.related_id WHERE l.item_id = ? OR l.related_id = ?""",
+                  params=[iid, iid]).fetchall()
+    for rid, t in rel:
+        if rid != iid:
+            print(f"related: {rid} {t or ''}")
+    return 0
+
+
 def cmd_sql(args) -> int:
     con = connect()
     res = con.sql(args.query)
@@ -962,6 +1042,9 @@ def main() -> int:
     s.add_argument("-k", type=int, default=15)
     s.add_argument("--no-vectors", action="store_true")
     s.set_defaults(fn=cmd_search)
+    sh = sub.add_parser("show")
+    sh.add_argument("item_id")
+    sh.set_defaults(fn=cmd_show)
     q = sub.add_parser("sql")
     q.add_argument("query")
     q.add_argument("--max-rows", type=int, default=50)
