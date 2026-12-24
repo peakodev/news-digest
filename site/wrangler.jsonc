@@ -1,8 +1,0 @@
-{
-  "name": "brekhunets",
-  "compatibility_date": "2026-12-23",
-  "workers_dev": true,
-  // Every deployment URL would need its own protection, so there are none besides the main one.
-  "preview_urls": false,
-  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
-}

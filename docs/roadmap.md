@@ -1,13 +1,13 @@
 ---
 status: living
-updated_at: "2026-12-23"
+updated_at: "2026-12-24"
 ---
 
 # Roadmap — news-digest
 
 > **A decomposition, not a promise.** Порядок це пріоритет; дат немає, крім історії. Рішення для кожного кроку
 > живе в його `docs/features/<slug>/`. Кроки 2, 11 і 12 Назар обрав 2026-12-23. Решту з 3–10 запропоновано за результатами дослідження, він їх ще не підтвердив.
-> Кроки 6–8 мають готові PR, написані до появи SDD, тому власних тек у `docs/features/` у них немає.
+> Кроки 6–8 зроблено в PR #3, #4 і #6 до появи SDD, тому власних тек у `docs/features/` у них немає.
 
 ## Destination
 
@@ -18,17 +18,17 @@ updated_at: "2026-12-23"
 | # | Step | Source | Size | Status |
 |---|---|---|:---:|---|
 | 1 | Брехунець збирає, відбирає й доставляє випуск → [`digest-pipeline`](./features/digest-pipeline/) | `spec.md` §2 | M | shipped |
-| 2 | Єдине місце для стану: випуск сам потрапляє в `main` → [`site`](./features/site/) US-05 | `sad.md` §11 R-01, R-04 | S | building |
+| 2 | Єдине місце для стану: випуск сам потрапляє в `main` → [`site`](./features/site/) US-05 | `sad.md` §11 R-01, R-04 | S | shipped |
 | 3 | Надійна доставка: досилання з місця обриву, без дублів, сигнал про пропущений слот | `sad.md` §11 R-02, R-03 | S | idea |
 | 4 | Автотести критичного шляху | `test-plan.md` AC coverage | S | idea |
 | 5 | Цілісність новин: унікальний id, перевірка вибору, вектор на версію | `sad.md` §11 R-05, R-06 | S | idea |
-| 6 | Назва «Брехунець» у випуску (PR #3) | `sad.md` §3 | XS | building |
-| 7 | Анонс наступного випуску (PR #4) | `spec.md` §4 US-01 | XS | building |
-| 8 | Обговорити новину з Claude (PR #6) | `spec.md` §3 | S | building |
+| 6 | Назва «Брехунець» у випуску (PR #3) | `sad.md` §3 | XS | shipped |
+| 7 | Анонс наступного випуску (PR #4) | `spec.md` §4 US-01 | XS | shipped |
+| 8 | Обговорити новину з Claude (PR #6) | `spec.md` §3 | S | shipped |
 | 9 | Читання статей без доступу до секретів | `sad.md` §11 R-07 | S | idea |
 | 10 | Дешевший запуск → see [Not yet specified](#not-yet-specified) | `spec.md` §8 Q-01 | fog | idea |
-| 11 | Приватний сайт із випусками → [`site`](./features/site/) | рішення Назара 2026-12-23 | M | building |
-| 12 | Випуск у GitHub Actions на Sonnet: читання статей без секретів, розклад у репозиторії. Охоплює кроки 9 і 10 | рішення Назара 2026-12-23 | M | idea |
+| 11 | Сайт із випусками на GitHub Pages → [`site`](./features/site/) | рішення Назара 2026-12-23 і 2026-12-24 | M | building |
+| 12 | Випуск у GitHub Actions на Sonnet → [`digest-in-actions`](./features/digest-in-actions/). Охоплює кроки 9 і 10 та досилання з кроку 3 | рішення Назара 2026-12-23 | S | building |
 | 13 | Застосунок для iPhone, iPhone Duo і iPad на даних сайту | лише після підтвердження Назара | fog | idea |
 
 ## Not yet specified
@@ -48,7 +48,6 @@ updated_at: "2026-12-23"
 | # | Question | Type | Owner | Blocks |
 |---|---|:---:|:---:|:---:|
 | D2 | Чи надсилати повідомлення про пропущений слот? | grilling | human | 3 |
-| D3 | Чи мерджити PR #3, #4 і #6? | grilling | human | 6 |
 | D4 | Чи може планувальник повторити невдалий запуск сам? | research | agent | 3 |
 
 ## Decisions so far
@@ -59,7 +58,8 @@ updated_at: "2026-12-23"
 - Повтори: адреса, потім підказка за змістом → [`ADR 0004`](./features/digest-pipeline/adr/0004-deduplicate-by-url-then-by-embedding-hints.md)
 - Одна новина це одне повідомлення → [`ADR 0005`](./features/digest-pipeline/adr/0005-send-one-telegram-message-per-item.md)
 - Актуальний лог живе в `main`, його оновлює workflow → [`site` ADR 0002](./features/site/adr/0002-let-the-workflow-merge-issues-into-main.md)
-- Сайт статичний, за входом через GitHub у Cloudflare → [`site` ADR 0001](./features/site/adr/0001-host-a-static-site-behind-cloudflare-access.md)
+- Випуск проводять окремі кроки workflow, агент лише відбирає → [`digest-in-actions` ADR 0001](./features/digest-in-actions/adr/0001-run-the-digest-in-github-actions.md)
+- Сайт статичний і публічний, на GitHub Pages → [`site` ADR 0003](./features/site/adr/0003-publish-the-site-on-github-pages.md)
 
 ## Dependency graph
 
@@ -99,3 +99,5 @@ flowchart LR
 | Новий вигляд випуску | 2026-12-08 | PR #1 |
 | Кожна новина окремим повідомленням | 2026-12-09 | PR #2 |
 | Менша витрата токенів | 2026-12-13 | PR #5 |
+| Назва, анонс наступного випуску, обговорення з Claude | 2026-12-24 | PR #3, #4, #6 |
+| Сайт і лог у `main` | 2026-12-23 | PR #7 |

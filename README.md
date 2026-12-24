@@ -31,19 +31,24 @@ python scripts/nd.py export-db news.duckdb && duckdb -ui news.duckdb
 SELECT * FROM read_parquet('data/items/**/*.parquet', union_by_name = true);
 ```
 
-## Сайт
-Приватна стрічка випусків ([`docs/features/site`](docs/features/site/spec.md)). Після кожного випуску workflow `site`
-переносить лог у `main`, збирає сайт і викладає його в Cloudflare. Без захисту Cloudflare Access новини не публікуються.
+## Випуск у GitHub Actions
+Workflow `digest` проводить випуск без сесії Claude: збір, відбір на Sonnet, запис у `main`, Telegram, сайт
+([`docs/features/digest-in-actions`](docs/features/digest-in-actions/spec.md)). Розклад вимкнено, доки не виконано крок 4.
 
-Налаштувати один раз, саме в такому порядку:
-1. [Cloudflare](https://dash.cloudflare.com): відкрий Workers & Pages (так з'явиться адреса `*.workers.dev`) і Zero Trust (обери назву команди, безкоштовний план).
-2. GitHub → Settings → Developer settings → [OAuth Apps](https://github.com/settings/developers) → New OAuth app.
-   Homepage: `https://<команда>.cloudflareaccess.com`, callback: `https://<команда>.cloudflareaccess.com/cdn-cgi/access/callback`.
-3. Zero Trust → Integrations → Identity providers → Add → GitHub: встав Client ID і Client secret.
-4. Workers & Pages → Protect all Workers. У Zero Trust → Access залиш у цьому застосунку лише вхід через GitHub і правило Allow зі своєю адресою пошти.
-5. Cloudflare → API tokens: токен із шаблону Edit Cloudflare Workers лише для свого акаунта.
-6. Репозиторій → Settings → Secrets and variables → Actions: `CLOUDFLARE_API_TOKEN` і `CLOUDFLARE_ACCOUNT_ID`.
-7. Actions → site → Run workflow. Адреса сайту буде в підсумку запуску.
+1. На своєму комп'ютері: `claude setup-token`. Токен діє рік і витрачає ліміт підписки.
+2. Репозиторій → Settings → Secrets and variables → Actions → Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+3. Actions → digest → Run workflow, залиш «Проба». Випуск з'явиться в підсумку запуску, нікуди не надсилаючись.
+4. Щоб перемкнутися: постав на паузу задачу «News digest» у Claude і додай там само змінну (Variables) `DIGEST_IN_ACTIONS` = `true`.
+
+Якщо впало надсилання, натисни Re-run failed jobs: прийде лише те, чого бракує. Іншу модель задає змінна `DIGEST_MODEL`.
+
+## Сайт
+Стрічка випусків на GitHub Pages ([`docs/features/site`](docs/features/site/spec.md)). Після кожного випуску workflow `site`
+переносить лог у `main`, збирає сайт і публікує його. Сайт публічний; код, лог і профіль лишаються в приватному репозиторії.
+
+1. Репозиторій → [Settings → Pages](https://github.com/peakodev/news-digest/settings/pages) → Build and deployment → Source: **GitHub Actions**. Для приватного репозиторію потрібен план GitHub Pro.
+2. [Actions → site](https://github.com/peakodev/news-digest/actions/workflows/site.yml) → Run workflow. Адреса: `https://peakodev.github.io/news-digest/`.
+3. Власний домен, за бажання: у DNS додай CNAME `news` → `peakodev.github.io`, у Settings → Pages впиши домен у Custom domain і ще раз запусти workflow.
 
 Локально:
 ```bash

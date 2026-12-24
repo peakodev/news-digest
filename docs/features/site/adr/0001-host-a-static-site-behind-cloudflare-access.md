@@ -1,15 +1,15 @@
 ---
-status: Accepted
+status: Superseded
 owner: "Nazar"
 reviewers: []
-updated_at: "2026-12-23"
+updated_at: "2026-12-24"
 feature_size: "M"
 ticket: ""
 ---
 
 # 0001 — Host a static site behind Cloudflare Access
 
-- **Status:** Accepted
+- **Status:** Superseded by [[0003-publish-the-site-on-github-pages]]
 - **Date:** 2026-12-23
 - **Deciders:** Nazar, Claude
 

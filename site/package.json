@@ -14,7 +14,6 @@
     "@astrojs/check": "^0.9.12",
     "@fontsource-variable/golos-text": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
-    "typescript": "^6.0.3",
-    "wrangler": "^4.177.0"
+    "typescript": "^6.0.3"
   }
 }
