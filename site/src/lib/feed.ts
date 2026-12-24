@@ -20,7 +20,7 @@ export interface IssueHead { id: string; created_at: string; highlights: string;
 export interface Issue extends IssueHead { version: number; items: Item[] }
 /** `issues` are the newest ones; `older` is how many files `archive/<n>.json` hold the rest. */
 export interface Index { version: number; rubrics: Record<string, string>; issues: IssueHead[]; older: number }
-export interface NewsItem extends Item { at: string; issue: string }
+export interface NewsItem extends Item { at: string; issue: string | null }
 
 const ZONE = 'Europe/Kyiv';
 const day = new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, day: 'numeric', month: 'long' });

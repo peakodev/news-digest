@@ -3,8 +3,8 @@
 import type { Category, NewsItem, Tag } from './feed';
 
 export interface Catalog {
-  /** The newest issue. It goes into the address of every part, so a browser never mixes two exports. */
-  latest: string;
+  /** Names this export. It goes into the address of every part, so a browser never mixes two exports. */
+  build: string;
   part: number;
   rubrics: Record<string, string>;
   tags: [id: string, name: string][];
@@ -47,7 +47,7 @@ export interface Found {
 export type Engine = (query: Query, from: number, size: number) => Promise<Found>;
 
 export function partsEngine(catalog: Catalog, loadFile: Load): Engine {
-  const load: Load = (path) => loadFile(`${path}?v=${catalog.latest}`);
+  const load: Load = (path) => loadFile(`${path}?v=${catalog.build}`);
   return async (query, from, size) => {
     const wanted = query.tags.map((id) => catalog.tags.findIndex((t) => t[0] === id));
     const hits = words(query.text).length ? await withWords(query.text, load) : null;

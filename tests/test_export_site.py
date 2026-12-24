@@ -31,6 +31,7 @@ def log():
     add("items", item_id="a", version=2, recorded_at=T2, rubric="models", title_uk="Нова назва", summary_uk="s",
         tags=["claude-code"], entities=["Rare"])
     add("items", item_id="b", version=1, recorded_at=T2, rubric="security", title_uk="Вада", summary_uk="s")
+    add("items", item_id="c", version=1, recorded_at=T2, rubric="tech", title_uk="Поза випуском", summary_uk="s")
     add("digest_items", digest_id="d1", item_id="a", position=0, rubric="headline")
     add("digest_items", digest_id="d2", item_id="b", position=0, rubric="headline")
     add("digest_items", digest_id="d2", item_id="a", position=1, rubric="models")
@@ -41,7 +42,8 @@ def log():
 
 class ExportTest(unittest.TestCase):
     def setUp(self):
-        self.index, self.issues = export_site.build(log())
+        self.con = log()
+        self.index, self.issues, self.news = export_site.build(self.con)
 
     def test_newest_issue_is_first_and_empty_issue_is_left_out(self):
         self.assertEqual([i["id"] for i in self.index["issues"]], ["d2", "d1"])
@@ -61,28 +63,34 @@ class ExportTest(unittest.TestCase):
         """Every exported file: {path: value}."""
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "data"
-            export_site.write(out, index or self.index, issues or self.issues)
+            export_site.write(out, index or self.index, issues or self.issues, self.news)
             return {p.relative_to(out).as_posix(): json.loads(p.read_text()) for p in out.rglob("*.json")}
 
     def test_all_news_hold_each_item_once_from_its_newest_issue(self):
         news = self.written()["news/0.json"]
         self.assertEqual([(i["id"], i["issue"], i["title"]) for i in news],
-                         [("a", "d2", "Нова назва"), ("b", "d2", "Вада")])
+                         [("a", "d2", "Нова назва"), ("b", "d2", "Вада"), ("c", None, "Поза випуском")])
+
+    def test_news_outside_issues_are_not_in_issues(self):
+        self.assertNotIn("c", [i["id"] for issue in self.issues.values() for i in issue["items"]])
 
     def test_a_new_issue_does_not_move_known_news(self):
-        first = export_site.all_news({"d1": self.issues["d1"]})
-        both = export_site.all_news(self.issues)
-        self.assertEqual([i["id"] for i in both][:len(first)], [i["id"] for i in first])
+        t = T2 + dt.timedelta(days=1)
+        self.con.execute("INSERT INTO items (item_id, version, recorded_at, rubric, title_uk) VALUES "
+                         "('0', 1, $1, 'tech', 'Нове'), ('a', 3, $1, 'models', 'Оновлене')", [t])
+        self.assertEqual([i["id"] for i in export_site.build(self.con)[2]], ["a", "b", "c", "0"])
 
-    def test_nothing_is_newer_than_its_issue(self):
-        issue = {**self.issues["d1"], "items": [{**self.issues["d1"]["items"][0], "published_at": "2027-05-01T00:00:00Z"}]}
-        self.assertEqual(export_site.all_news({"d1": issue})[0]["at"], self.issues["d1"]["created_at"])
+    def test_nothing_is_newer_than_when_it_was_told(self):
+        self.con.execute("UPDATE items SET published_at = '2027-05-01'")
+        at = {i["id"]: i["at"] for i in export_site.build(self.con)[2]}
+        self.assertEqual(at["a"], self.issues["d2"]["created_at"])
+        self.assertEqual(at["c"], export_site.iso(T2))
 
     def test_catalog_puts_the_newest_first_and_knows_tags(self):
         catalog = self.written()["catalog.json"]
-        self.assertEqual(catalog["newest"], [1, 0])
+        self.assertEqual(catalog["newest"], [2, 1, 0])
         names = [[catalog["tags"][t][1] for t in tags] for tags in catalog["tagged"]]
-        self.assertEqual(names, [["Claude Code", "Claude"], []])
+        self.assertEqual(names, [["Claude Code", "Claude"], [], []])
 
     def test_words_lead_to_the_news(self):
         files = self.written()

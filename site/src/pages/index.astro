@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import '@fontsource-variable/literata';
 import '@fontsource-variable/golos-text';
 import '../styles/site.css';
+import { QUERIES } from '../lib/queries';
 import { categories, issueDate, renderCategories, renderItem, rich, type Index, type Issue } from '../lib/feed';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
@@ -76,13 +77,24 @@ const tabs = [
           <div id="tag-list" />
           <button type="button" id="all-tags" aria-expanded="false">Усі теги</button>
         </div>
+        <form id="sql-page" hidden>
+          <p>Усі новини лежать в одній таблиці <code>news</code>. Запит виконує DuckDB просто в цьому браузері, зіпсувати нічого не можна.</p>
+          <div class="ready" id="sql-ready" role="group" aria-label="Готові запити">
+            {QUERIES.map((q, i) => <button type="button" data-query={i}>{q.name}</button>)}
+          </div>
+          <label for="sql-query">Запит</label>
+          <textarea id="sql-query" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          <button type="submit" id="sql-run">Виконати</button>
+        </form>
         <p id="status" role="status" hidden></p>
         <section class="engine" id="engine" hidden>
           <label><input type="checkbox" id="duck" autocomplete="off" /> Шукати через DuckDB у браузері</label>
           <p id="duck-note" role="status"></p>
-          <details id="sql" hidden><summary>Показати SQL</summary><pre id="sql-text" /></details>
+          <details id="sql" hidden><summary>Показати SQL</summary><pre id="sql-text" /><a id="sql-open" href="#/sql">Змінити цей запит</a></details>
+          <a href="#/sql">Писати SQL самому</a>
         </section>
         <div id="list" set:html={feed} />
+        <div class="answer" id="answer" />
         <button type="button" id="next" hidden>Показати ще</button>
       </main>
     </div>

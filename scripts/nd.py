@@ -878,7 +878,6 @@ def cmd_images(args) -> int:
         SELECT c.item_id, list(u.url ORDER BY u.recorded_at DESC, u.rowid) FROM current_items c
         JOIN item_urls u USING (item_id)
         WHERE c.item_id NOT IN (SELECT item_id FROM item_images)
-          AND c.item_id IN (SELECT item_id FROM digest_items)
         GROUP BY c.item_id, c.first_seen_at ORDER BY c.first_seen_at DESC LIMIT ?
     """, [args.limit]).fetchall()
 

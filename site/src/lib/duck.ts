@@ -1,6 +1,7 @@
 // The same "all news" as news.ts, asked in SQL: DuckDB runs in this browser and reads one Parquet file.
 // Loaded only when the reader chooses it, because DuckDB and its Parquet extension are about 10 MB.
 import { AsyncDuckDB, PACKAGE_VERSION, VoidLogger, type AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
+import { StructRow, Vector } from 'apache-arrow';
 import workerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
 import type { NewsItem } from './feed';
 import { words, type Catalog, type Engine, type Query } from './news';
@@ -36,6 +37,8 @@ async function start(table: string): Promise<AsyncDuckDBConnection> {
   const db = new AsyncDuckDB(new VoidLogger(), new Worker(workerUrl));
   try {
     await db.instantiate(url);
+    // sum() of whole numbers and avg() come as ordinary numbers.
+    await db.open({ query: { castBigIntToDouble: true, castDecimalToDouble: true } });
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -59,10 +62,38 @@ function conditions(q: Query): { base: string[]; category: string[] } {
 }
 const where = (list: string[]) => (list.length ? `\nWHERE ${list.join('\n  AND ')}` : '');
 
-export async function duckEngine(catalog: Catalog): Promise<Engine> {
+export interface Table { columns: string[]; rows: unknown[][]; ms: number }
+export interface Duck { engine: Engine; run(sql: string): Promise<Table> }
+
+/** Plain values of a cell: lists stay lists, dates become text, `{name, url}` becomes its fields. */
+function plain(value: unknown, type: string): unknown {
+  if (value === null || value === undefined) return null;
+  if (/^(Timestamp|Date)/.test(type)) return new Date(Number(value)).toISOString().replace('T', ' ').replace(/(:00)?\.\d+Z$/, '').replace(/ 00:00$/, '');
+  if (value instanceof Vector) return [...value].map((v) => plain(v, String(value.type)));
+  if (value instanceof StructRow) return Object.values(value.toJSON());
+  return value;
+}
+
+export async function openDuck(catalog: Catalog): Promise<Duck> {
   const begun = performance.now();
-  const db = await start(`data/news.parquet?v=${catalog.latest}`);
+  const db = await start(`data/news.parquet?v=${catalog.build}`);
   const startMs = performance.now() - begun;
+  return {
+    engine: duckEngine(catalog, db, startMs),
+    async run(sql) {
+      const asked = performance.now();
+      const table = await db.query(sql);
+      const ms = performance.now() - asked;
+      const { fields } = table.schema;
+      // By place and not by name: a query may give two columns one name.
+      const columns = fields.map((_, i) => table.getChildAt(i)!);
+      const rows = Array.from({ length: table.numRows }, (_, n) => columns.map((c, i) => plain(c.get(n), String(fields[i]!.type))));
+      return { columns: fields.map((f) => f.name), rows, ms };
+    },
+  };
+}
+
+function duckEngine(catalog: Catalog, db: AsyncDuckDBConnection, startMs: number): Engine {
   const names = new Map(catalog.tags);
   const place = new Map(catalog.tags.map(([id], i) => [id, i]));
 
@@ -89,9 +120,9 @@ export async function duckEngine(catalog: Catalog): Promise<Engine> {
         .map((t) => ({ id: t.tag, name: names.get(t.tag) ?? t.tag, count: t.n })),
       items: items.map((r) => ({
         ...r,
-        at: r.shown_at,
+        at: new Date(Number(r.shown_at)).toISOString(),
         tags: [...r.tags].map((id: string) => ({ id, name: names.get(id) ?? id })),
-        sources: JSON.parse(r.sources),
+        sources: [...r.sources].map((s: { name: string; url: string }) => ({ name: s.name, url: s.url })),
       }) as unknown as NewsItem),
       report: { startMs, queryMs: performance.now() - asked, sql: [page, perRubric, perTag].join(';\n\n') },
     };

@@ -40,7 +40,7 @@ class ShownPictures(unittest.TestCase):
             con.execute("INSERT INTO item_images VALUES (?, 'https://x.test/logo.png', NULL, ?)", [f"other{i}", T1])
         con.execute("INSERT INTO item_images VALUES ('b', 'https://x.test/logo.png', NULL, ?), "
                     "('a', 'https://x.test/photo.jpg', NULL, ?)", [T1, T1])
-        _, issues = export_site.build(con)
+        _, issues, _ = export_site.build(con)
         self.assertEqual({i["id"]: i["image"] for i in issues["d2"]["items"]},
                          {"a": "https://x.test/photo.jpg", "b": None})
 
