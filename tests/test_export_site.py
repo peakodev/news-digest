@@ -28,7 +28,8 @@ def log():
     add("digests", digest_id="d2", created_at=T2, highlights_uk="Друге")
     add("digests", digest_id="d3", created_at=T2 + dt.timedelta(hours=1), highlights_uk="Порожній")
     add("items", item_id="a", version=1, recorded_at=T1, rubric="models", title_uk="Стара назва", summary_uk="s")
-    add("items", item_id="a", version=2, recorded_at=T2, rubric="models", title_uk="Нова назва", summary_uk="s")
+    add("items", item_id="a", version=2, recorded_at=T2, rubric="models", title_uk="Нова назва", summary_uk="s",
+        tags=["claude-code"], entities=["Rare"])
     add("items", item_id="b", version=1, recorded_at=T2, rubric="security", title_uk="Вада", summary_uk="s")
     add("digest_items", digest_id="d1", item_id="a", position=0, rubric="headline")
     add("digest_items", digest_id="d2", item_id="b", position=0, rubric="headline")
@@ -56,11 +57,46 @@ class ExportTest(unittest.TestCase):
     def test_one_link_per_site_and_only_web_links(self):
         self.assertEqual([s["name"] for s in self.issues["d1"]["items"][0]["sources"]], ["x.test", "y.test"])
 
-    def test_search_holds_each_item_once_from_its_newest_issue(self):
+    def written(self, index=None, issues=None):
+        """Every exported file: {path: value}."""
         with tempfile.TemporaryDirectory() as d:
-            export_site.write(Path(d) / "data", self.index, self.issues)
-            found = json.loads((Path(d) / "data" / "search.json").read_text())["items"]
-        self.assertEqual({(i["id"], i["issue"]) for i in found}, {("a", "d2"), ("b", "d2")})
+            out = Path(d) / "data"
+            export_site.write(out, index or self.index, issues or self.issues)
+            return {p.relative_to(out).as_posix(): json.loads(p.read_text()) for p in out.rglob("*.json")}
+
+    def test_all_news_hold_each_item_once_from_its_newest_issue(self):
+        news = self.written()["news/0.json"]
+        self.assertEqual([(i["id"], i["issue"], i["title"]) for i in news],
+                         [("a", "d2", "Нова назва"), ("b", "d2", "Вада")])
+
+    def test_a_new_issue_does_not_move_known_news(self):
+        first = export_site.all_news({"d1": self.issues["d1"]})
+        both = export_site.all_news(self.issues)
+        self.assertEqual([i["id"] for i in both][:len(first)], [i["id"] for i in first])
+
+    def test_nothing_is_newer_than_its_issue(self):
+        issue = {**self.issues["d1"], "items": [{**self.issues["d1"]["items"][0], "published_at": "2027-05-01T00:00:00Z"}]}
+        self.assertEqual(export_site.all_news({"d1": issue})[0]["at"], self.issues["d1"]["created_at"])
+
+    def test_catalog_puts_the_newest_first_and_knows_tags(self):
+        catalog = self.written()["catalog.json"]
+        self.assertEqual(catalog["newest"], [1, 0])
+        names = [[catalog["tags"][t][1] for t in tags] for tags in catalog["tagged"]]
+        self.assertEqual(names, [["Claude Code", "Claude"], []])
+
+    def test_words_lead_to_the_news(self):
+        files = self.written()
+        self.assertEqual(files[f"words/{export_site.shard('назва')}.json"]["назва"], [0])
+        self.assertEqual(files[f"words/{export_site.shard('claude')}.json"]["claude"], [0])
+        self.assertEqual(export_site.words("GPT-6.3 і п’ять"), {"gpt-6.3", "6.3", "п'ять", "ять"})
+
+    def test_old_issues_leave_the_index_and_none_is_lost(self):
+        head = {k: v for k, v in self.issues["d1"].items() if k not in ("items", "version")}
+        heads = [{**head, "id": f"d{n}"} for n in range(65, 0, -1)]
+        files = self.written({**self.index, "issues": heads})
+        index = files["index.json"]
+        self.assertEqual((index["older"], len(index["issues"])), (2, 25))
+        self.assertEqual(index["issues"] + files["archive/1.json"] + files["archive/0.json"], heads)
 
 
 if __name__ == "__main__":

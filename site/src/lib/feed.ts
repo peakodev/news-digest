@@ -2,6 +2,7 @@
 // Contract: docs/features/site/contracts/feed.md
 
 export interface Source { name: string; url: string }
+export interface Tag { id: string; name: string }
 export interface Item {
   id: string;
   rubric: string;
@@ -11,25 +12,32 @@ export interface Item {
   summary: string;
   published_at: string | null;
   image?: string | null;
+  /** News saved before tags appeared have none. */
+  tags?: Tag[];
   sources: Source[];
 }
 export interface IssueHead { id: string; created_at: string; highlights: string; count: number }
 export interface Issue extends IssueHead { version: number; items: Item[] }
-export interface Index { version: number; rubrics: Record<string, string>; issues: IssueHead[] }
-export interface FoundItem extends Item { issue: string }
+/** `issues` are the newest ones; `older` is how many files `archive/<n>.json` hold the rest. */
+export interface Index { version: number; rubrics: Record<string, string>; issues: IssueHead[]; older: number }
+export interface NewsItem extends Item { at: string; issue: string }
 
 const ZONE = 'Europe/Kyiv';
 const day = new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, day: 'numeric', month: 'long' });
 const longDay = new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, weekday: 'long', day: 'numeric', month: 'long' });
 const clock = new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
 
-export const issueDate = (iso: string) => `${longDay.format(new Date(iso))}, ${clock.format(new Date(iso))}`;
+const year = new Intl.DateTimeFormat('uk-UA', { timeZone: ZONE, year: 'numeric' });
+/** The year is worth its place only when it is not the current one. */
+const ofYear = (then: Date) => (year.format(then) === year.format(new Date()) ? '' : ` ${year.format(then)}`);
+
+export const issueDate = (iso: string) => `${longDay.format(new Date(iso))}${ofYear(new Date(iso))}, ${clock.format(new Date(iso))}`;
 
 /** Time for news from the issue's own day, the date otherwise and wherever issues are mixed (no issuedAt). */
 export function itemDate(iso: string | null, issuedAt: string): string {
   if (!iso) return '';
   const then = new Date(iso);
-  return issuedAt && day.format(then) === day.format(new Date(issuedAt)) ? clock.format(then) : day.format(then);
+  return issuedAt && day.format(then) === day.format(new Date(issuedAt)) ? clock.format(then) : day.format(then) + ofYear(then);
 }
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -43,10 +51,17 @@ function discussUrl(item: Item): string {
   return `https://claude.ai/code/new?q=${encodeURIComponent(text)}`;
 }
 
+export const tagUrl = (id: string) => `#/all?tag=${encodeURIComponent(id)}`;
+/** The editor puts the most telling tags first, so the rest can stay out of the way. */
+const TAGS_SHOWN = 5;
+
 /** News text comes from other people's pages, so every value is escaped. */
 export function renderItem(item: Item, rubrics: Record<string, string>, issuedAt: string): string {
   const links = item.sources
     .map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`)
+    .join('');
+  const tags = (item.tags ?? []).slice(0, TAGS_SHOWN)
+    .map((t) => `<a href="${esc(tagUrl(t.id))}">#${esc(t.name)}</a>`)
     .join('');
   // The picture stays on the source's site. If it does not load, app.ts takes it out.
   const picture = item.image && item.sources[0]
@@ -56,7 +71,7 @@ export function renderItem(item: Item, rubrics: Record<string, string>, issuedAt
 <p class="meta"><span class="rubric">${esc(rubrics[item.rubric] ?? item.rubric)}</span><span>${itemDate(item.published_at, issuedAt)}</span>${item.updated ? '<span>Оновлення</span>' : ''}</p>
 ${picture}<h2>${rich(item.title)}</h2>
 <p class="summary">${rich(item.summary)}</p>
-<p class="sources">${links}</p>
+${tags ? `<p class="tags">${tags}</p>\n` : ''}<p class="sources">${links}</p>
 <p class="actions"><button type="button" data-act="save" aria-pressed="false"><svg viewBox="0 0 16 18" width="16" height="18" aria-hidden="true"><path d="M2.5 1.5h11v15L8 12.6l-5.5 3.9z"/></svg><span>Зберегти</span></button><button type="button" data-act="share">Поділитися</button><a href="${esc(discussUrl(item))}" target="_blank" rel="noopener noreferrer">Обговорити</a></p>
 </article>`;
 }

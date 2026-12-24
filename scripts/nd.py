@@ -37,6 +37,8 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
+from tags import Vocabulary
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 RUN = ROOT / "run"
@@ -391,6 +393,7 @@ def cmd_collect(args) -> int:
     candidates.sort(key=lambda c: (c["priority"], c["published_at"] or ""))
     out = {"run_id": run_id, "since": since.isoformat(), "collected_at": started.isoformat(),
            "candidates": candidates, "page_sources": pages, "recent_titles": recent_titles,
+           "known_tags": [t["name"] for t in Vocabulary.load().tags.values()],
            "similar_by": EMBED_MODEL if similar_ok else None,
            "failed_sources": [s["source_id"] for s in status_rows if not s["ok"]]}
     (RUN / "candidates.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str))

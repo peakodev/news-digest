@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro check && astro build",
+    "dev": "node tools/pack-duckdb.mjs && astro dev",
+    "build": "node tools/pack-duckdb.mjs && astro check && astro build",
     "preview": "astro preview"
   },
   "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "astro": "^7.5.3"
   },
   "devDependencies": {

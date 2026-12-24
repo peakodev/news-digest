@@ -26,6 +26,10 @@ feature_size: "M"
 | AC-02 | an issue shows the item as it was sent | integration | автотест |
 | AC-03 | a category leaves only its items | e2e | перевірено вручну |
 | AC-04 | search finds a word or says nothing was found | e2e | перевірено вручну |
+| AC-12 | filters combine and both engines agree | integration, e2e | дані: автотест; 11 запитів у браузері однакові для обох способів |
+| AC-13 | back returns to the same place | e2e | перевірено в браузері |
+| AC-14 | the vocabulary retags old news | integration | автотест |
+| AC-15 | without DuckDB the list still appears | e2e | перевірено в браузері |
 | AC-05 | a saved item survives a reload | e2e | перевірено вручну |
 | AC-06 | only issues are published | integration | експорт бере лише новини випусків, автотест; вміст складання переглянуто |
 | AC-07 | without Pages the site is built and not published | e2e | перший запуск у `main` |

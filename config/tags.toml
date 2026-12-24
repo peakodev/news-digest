@@ -1,0 +1,185 @@
+# Словник тегів сайту. Лог не змінюється: теги рахуються заново під час кожної збірки сайту,
+# тому правка тут одразу діє на всі новини, старі й нові.
+#
+# Рядок: ключ = { name = "як показати", also = [...], title = [...], implies = [...] }
+#   also     інші теги й назви з `tags` та `entities` новини (регістр не важить, * це будь-що)
+#   title    початки слів, за якими тег ставиться з заголовка, навіть якщо редактор його пропустив;
+#            пробіл у кінці означає ціле слово
+#   implies  ширші теги, які додаються разом із цим
+# Тег або назва, яких тут немає, стають тегом самі, щойно набереться `auto_from` новин.
+
+auto_from = 3
+
+# Дублюють категорії, надто загальні або назви видань.
+hidden = [
+  "ai", "tech", "science", "security", "cybersecurity", "cyber", "robotics", "robot*", "quantum", "ukraine", "україна",
+  "agents", "ai-agents", "research", "ai-research", "paper", "survey", "release", "update", "opinion", "essay", "history",
+  "data", "government", "military", "defense", "hardware", "software", "production", "api", "web", "tool*", "bug", "patch",
+  "patching", "incident", "business", "enterprise", "architecture", "control", "testing", "monitoring", "delivery", "desktop",
+  "edge", "third-party", "assistant", "calibration", "export", "strike", "strikes", "best-practices", "decision-model", "search", "memory", "intelligence", "video", "mobile", "qubits", "quantum-hardware",
+  "productivity", "realtime", "forecasting", "manipulation", "manufacturing", "logistics", "frontline", "c2", "3d", "routing", "cli",
+  "coding", "frontier", "frontier-ai", "training", "network", "networking", "infrastructure", "standards", "physics",
+  "simon willison", "dou", "dev.ua", "defense express", "reuters", "wsj", "new york times", "tom's hardware", "quanta magazine",
+  "ieee spectrum", "latent space", "arxiv",
+]
+
+[tags]
+# Моделі й агенти
+claude = { name = "Claude", also = ["claude *", "opus *", "sonnet *", "haiku *", "fable *", "claude-api"], title = ["claude", "клод"] }
+claude-code = { name = "Claude Code", title = ["claude code"], implies = ["claude"] }
+anthropic = { name = "Anthropic", title = ["anthropic"] }
+openai = { name = "OpenAI", title = ["openai"] }
+gpt = { name = "GPT", also = ["gpt-*"], title = ["gpt-"], implies = ["openai"] }
+chatgpt = { name = "ChatGPT", title = ["chatgpt"], implies = ["openai"] }
+codex = { name = "Codex", also = ["codex cli", "openai codex"], title = ["codex"], implies = ["openai"] }
+google = { name = "Google", also = ["google *"], title = ["google"] }
+gemini = { name = "Gemini", also = ["gemini *"], title = ["gemini"], implies = ["google"] }
+gemini-cli = { name = "Gemini CLI", title = ["gemini cli"], implies = ["gemini"] }
+qwen = { name = "Qwen", also = ["qwen*"], title = ["qwen"] }
+deepseek = { name = "DeepSeek", also = ["deepseek *"], title = ["deepseek"] }
+kimi = { name = "Kimi", also = ["kimi *", "moonshot ai"], title = ["kimi"] }
+glm = { name = "GLM", also = ["glm-*", "z.ai", "zhipu*"], title = ["glm-"] }
+grok = { name = "Grok", also = ["grok *", "xai"], title = ["grok"] }
+llama = { name = "Llama", also = ["llama *", "llama-*"], title = ["llama "] }
+mistral = { name = "Mistral", also = ["mistral *"], title = ["mistral"] }
+cursor = { name = "Cursor", also = ["anysphere"] }
+copilot = { name = "Copilot", also = ["github copilot", "copilot *"], title = ["copilot"] }
+llm = { name = "LLM", also = ["llms", "language-models", "foundation-model", "pretraining", "post-training", "moe", "diffusion-llm"], title = ["llm"] }
+open-weights = { name = "Відкриті моделі", also = ["open-weight", "open-models", "open-model"] }
+local-llm = { name = "Локальні LLM", also = ["ollama", "llama.cpp", "small-model", "small-models"], implies = ["llm"] }
+reasoning = { name = "Reasoning" }
+multimodal = { name = "Мультимодальні", also = ["vlm", "vision"] }
+inference = { name = "Inference" }
+benchmark = { name = "Бенчмарки", also = ["benchmarks", "evals", "evaluation", "eval"], title = ["бенчмарк"] }
+training-data = { name = "Навчальні дані", also = ["synthetic-data", "dataset", "datasets"] }
+coding-agents = { name = "Coding-агенти", also = ["coding-agent", "agentic-coding", "vibe-coding"], title = ["coding-аг"] }
+multi-agent = { name = "Мультиагентність", also = ["subagents", "multi-agents", "orchestration"], title = ["мультиагент", "субагент"] }
+harness = { name = "Harness", also = ["agent-harness", "harnesses", "agent-sdk"] }
+mcp = { name = "MCP", also = ["mcp *", "model context protocol"], title = ["mcp "] }
+skills = { name = "Skills", also = ["agent-skills", "skills.sh"] }
+computer-use = { name = "Computer use", also = ["browser-agents", "browser-agent"], title = ["computer use"] }
+prompt-injection = { name = "Prompt injection", title = ["prompt injection"] }
+rag = { name = "RAG", also = ["embeddings", "vector-search", "milvus"], title = ["rag "] }
+sandbox = { name = "Sandbox", also = ["gvisor", "firecracker", "container-escape"], title = ["sandbox"] }
+voice = { name = "Голос і звук", also = ["audio", "asr", "tts", "speech", "full-duplex"] }
+image-generation = { name = "Генерація зображень і відео", also = ["video-generation", "3d-generation", "image-gen", "midjourney"] }
+ai-safety = { name = "Безпека AI", also = ["alignment", "safety", "ai-security", "interpretability", "reward-hacking", "safeguards", "refusals"] }
+ai-attacks = { name = "Атаки за допомогою AI", also = ["ai-offense", "ai-attack"] }
+ai-policy = { name = "Регулювання", also = ["policy", "regulation", "ai-regulation", "governance"] }
+ai-for-science = { name = "AI у науці", also = ["ai-for-math", "ai-assisted"] }
+chemistry = { name = "Хімія", also = ["quantum-chemistry"] }
+biology = { name = "Біологія", also = ["neuroscience", "medicine", "healthcare"] }
+self-improvement = { name = "Самовдосконалення AI", also = ["rsi"] }
+math = { name = "Математика", also = ["mathematics", "proof", "complexity", "algorithms"], title = ["математи"] }
+formal-verification = { name = "Формальні доведення", also = ["lean", "lean 4", "verification"], title = ["lean "] }
+
+# Безпека
+cve = { name = "Вразливості", also = ["cve-*", "vulnerability", "vulnerabilities"], title = ["cve-", "вразлив"] }
+exploited = { name = "Вже експлуатують", also = ["actively-exploited", "kev", "exploit", "zero-day", "0-day"], title = ["zero-day", "0-day"] }
+rce = { name = "RCE", title = ["rce "] }
+supply-chain = { name = "Supply chain", also = ["supply-chain-attack", "pypi", "npm"], title = ["supply chain", "pypi", "npm "] }
+malware = { name = "Малвар", also = ["spyware", "stealer", "infostealer", "backdoor", "clickfix", "ransomware"], title = ["малвар", "стилер", "бекдор"] }
+data-breach = { name = "Витоки даних", also = ["breach", "data-leak", "leak", "extortion"], title = ["витік", "витоки"] }
+phishing = { name = "Фішинг", also = ["social-engineering"], title = ["фішинг"] }
+apt = { name = "Державні хакери", also = ["dprk", "turla", "cyberattack", "espionage"] }
+privacy = { name = "Приватність", also = ["surveillance", "tracking"] }
+cryptography = { name = "Криптографія", also = ["encryption", "e2ee", "tls", "rsa", "side-channel"] }
+pqc = { name = "PQC", also = ["post-quantum", "ml-kem", "shor"], title = ["pqc", "постквант"] }
+ics = { name = "Промислові системи", also = ["ot-security"] }
+lpe = { name = "Підвищення прав" }
+iam = { name = "IAM", also = ["identity", "authentication", "sso", "keycloak"], title = ["keycloak"] }
+
+# Дрони й оборона
+drones = { name = "Дрони", also = ["drone", "uav", "uavs", "strike-drone", "heavy-drone", "drone-*", "bvlos", "skydive", "dji"], title = ["дрон", "бпла"] }
+fpv = { name = "FPV", also = ["fpv-*"], title = ["fpv"], implies = ["drones"] }
+ardupilot = { name = "ArduPilot", also = ["px4", "mavlink", "pixhawk"], title = ["ardupilot", "px4", "mavlink"], implies = ["drones"] }
+shahed = { name = "Shahed", also = ["shahed*", "geran*", "герань*", "шахед*"], title = ["shahed", "шахед", "герань", "geran"], implies = ["drones"] }
+swarm = { name = "Рої дронів", also = ["drone-swarm", "swarms"], title = ["рій ", "рої "], implies = ["drones"] }
+counter-uas = { name = "Проти дронів", also = ["interceptor", "interceptors", "c-uas", "anti-drone", "interceptor-drone"], title = ["перехоплювач", "антидрон"] }
+air-defense = { name = "ППО", also = ["patriot", "iris-t", "freyja", "radar"], title = ["ппо ", "patriot"] }
+ugv = { name = "Наземні роботи", also = ["нрк", "ground-robot", "ground-robots"], title = ["нрк "] }
+usv = { name = "Морські дрони", also = ["naval-drone", "sea-drone", "uuv"] }
+ew = { name = "РЕБ", also = ["electronic-warfare", "jamming", "gnss-denied", "gps-denied"], title = ["реб "] }
+missiles = { name = "Ракети", also = ["missile", "ballistic", "cruise-missile", "deep-strike", "mlrs"] }
+aviation = { name = "Авіація", also = ["f-16", "gripen", "helicopter", "helicopters", "evtol", "aircraft"], title = ["f-16", "gripen"] }
+defense-tech = { name = "Оборонтех", also = ["defense-industry", "defence-tech", "deftech", "defense-ai", "brave1"], title = ["brave1"] }
+military-aid = { name = "Військова допомога", also = ["aid"] }
+autonomy = { name = "Автономність", also = ["autonomous", "navigation"] }
+starlink = { name = "Starlink", also = ["satcom", "starlink *"], title = ["starlink"] }
+spacex = { name = "SpaceX", also = ["spacexsi"], title = ["spacex"] }
+osint = { name = "OSINT" }
+procurement = { name = "Закупівлі" }
+sanctions = { name = "Санкції" }
+mobilization = { name = "Мобілізація" }
+ceasefire = { name = "Перемир’я" }
+geopolitics = { name = "Геополітика" }
+crimea = { name = "Крим", also = ["кримський міст"], title = ["крим"] }
+
+# Роботи й залізо
+humanoid = { name = "Гуманоїди", also = ["humanoids", "unitree*"], title = ["гуманоїд"] }
+vla = { name = "VLA", also = ["robot-learning", "embodied-ai", "physical-ai", "world-model", "world-models"], title = ["vla "] }
+sim2real = { name = "Симуляція", also = ["sim-to-real", "simulation"] }
+robotaxi = { name = "Автопілоти", also = ["autonomous-driving", "cybercab", "waymo", "self-driving"], title = ["robotaxi", "роботакс"] }
+edge-ai = { name = "Edge AI", also = ["on-device", "jetson", "jetson *", "litert", "embedded"], title = ["jetson"] }
+raspberry-pi = { name = "Raspberry Pi", also = ["raspberry pi *"], title = ["raspberry pi"] }
+iot = { name = "IoT", also = ["esp32", "esp32-*", "home-assistant", "home assistant", "ble", "bluetooth", "matter", "sensors"], title = ["esp32", "bluetooth"] }
+diy = { name = "DIY", also = ["3d-printing", "maker"] }
+computer-vision = { name = "Комп’ютерний зір" }
+firmware = { name = "Прошивки", also = ["uefi"] }
+gpu = { name = "GPU", also = ["gpus"], title = ["gpu "] }
+nvidia = { name = "Nvidia", also = ["nvidia *", "nemotron"], title = ["nvidia"] }
+chips = { name = "Чипи", also = ["semiconductors", "semiconductor", "hbm", "memory", "fab", "nand", "cpu", "arm", "cmos"], title = ["чип"] }
+export-controls = { name = "Експортний контроль", also = ["export-control"] }
+datacenter = { name = "Датацентри", also = ["datacenters", "data-center", "ai-infrastructure", "cooling"], title = ["датацентр"] }
+energy = { name = "Енергетика", also = ["nuclear", "battery", "batteries"] }
+
+# Квантові
+error-correction = { name = "Корекція помилок", also = ["qec", "fault-tolerance"], title = ["корекції помилок", "корекція помилок", "корекцію помилок"] }
+logical-qubits = { name = "Логічні кубіти", also = ["logical-qubit"], title = ["логічні кубіт", "логічних кубіт", "логічний кубіт", "логічного кубіт", "логічними кубіт"], implies = ["error-correction"] }
+superconducting = { name = "Надпровідні кубіти", also = ["superconducting-qubits", "cat-qubits"] }
+neutral-atoms = { name = "Нейтральні атоми", also = ["neutral-atom"] }
+trapped-ion = { name = "Іонні пастки", also = ["trapped-ions"] }
+spin-qubits = { name = "Спінові кубіти", also = ["spin-qubit"] }
+photonics = { name = "Фотоніка", also = ["photonic"] }
+qkd = { name = "Квантовий зв’язок", also = ["quantum-communication", "quantum-network", "quantum-networking", "entanglement"] }
+quantum-sensing = { name = "Квантові сенсори" }
+
+# Розробка й технології
+programming-languages = { name = "Мови програмування", also = ["go", "compilers", "compilation", "memory-safety", "c++"] }
+gamedev = { name = "Геймдев", also = ["gaming"] }
+open-source = { name = "Open source", also = ["oss"], title = ["open source"] }
+kubernetes = { name = "Kubernetes", also = ["k8s", "helm", "containers", "docker"], title = ["kubernetes", "helm "] }
+devops = { name = "DevOps", also = ["ci-cd", "ci", "gitlab", "observability", "opentelemetry"], title = ["gitlab"] }
+github = { name = "GitHub", title = ["github"] }
+nextjs = { name = "Next.js", also = ["next.js", "vercel", "react"], title = ["next.js", "vercel"] }
+rust = { name = "Rust" }
+python = { name = "Python", title = ["python"] }
+linux = { name = "Linux", also = ["kernel", "debian", "ubuntu", "linux foundation"], title = ["linux"] }
+windows = { name = "Windows", title = ["windows"] }
+microsoft = { name = "Microsoft", also = ["microsoft *", "azure"], title = ["microsoft"] }
+apple = { name = "Apple", also = ["ios", "macos", "apple-silicon"], title = ["apple", "iphone", "macos", "ios "] }
+chrome = { name = "Chrome", also = ["google chrome"], title = ["chrome"] }
+android = { name = "Android", title = ["android"] }
+meta = { name = "Meta", also = ["facebook", "instagram", "whatsapp", "muse", "muse *"], title = ["meta ", "whatsapp"] }
+cloud = { name = "Хмари", also = ["hosting", "aws", "vps"] }
+databases = { name = "Бази даних", also = ["sqlite", "postgres", "postgresql", "storage", "ssd"], title = ["postgres", "sqlite"] }
+space = { name = "Космос", also = ["nasa", "satellite", "astronomy", "satellites"], title = ["nasa ", "супутник"] }
+crypto = { name = "Крипта", also = ["bitcoin", "binance", "ledger"], title = ["bitcoin"] }
+funding = { name = "Інвестиції", also = ["m&a", "acquisition", "ipo"] }
+lawsuit = { name = "Суди", also = ["lawsuits", "copyright", "antitrust"], title = ["позов"] }
+jobs = { name = "Ринок праці", also = ["it-industry", "it-market", "diia-city", "дія.city", "layoffs"] }
+finance = { name = "Фінанси", also = ["banking", "fintech"] }
+pricing = { name = "Ціни" }
+outage = { name = "Збої", also = ["outages"], title = ["збій "] }
+govtech = { name = "Цифрова держава", also = ["мінцифри", "diia"] }
+zsu = { name = "ЗСУ", also = ["зсу", "генштаб зсу", "сбс", "повітряні сили зсу"], title = ["зсу "] }
+mod-ukraine = { name = "Міноборони", also = ["міноборони", "міноборони україни"] }
+china = { name = "Китай", also = ["китай"], title = ["кита"] }
+russia = { name = "Росія", also = ["росія"] }
+usa = { name = "США", also = ["сша", "us", "us congress", "us senate", "конгрес сша", "pentagon", "us army", "us air force", "nsa", "cisa", "fbi", "ftc", "fcc", "faa"] }
+denmark = { name = "Данія", also = ["данія"] }
+finland = { name = "Фінляндія", also = ["фінляндія"] }
+europe = { name = "Європа", also = ["eu", "єс", "nato", "нато", "nato diana"] }
+germany = { name = "Німеччина", also = ["німеччина", "bundeswehr", "бундесвер"], title = ["німеч", "бундесвер"] }
+poland = { name = "Польща", also = ["польща"], title = ["польщ", "польськ"] }
+japan = { name = "Японія", also = ["японія"], title = ["япон"] }

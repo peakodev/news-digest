@@ -29,6 +29,7 @@ updated_at: "2026-12-24"
 | 10 | Дешевший запуск → see [Not yet specified](#not-yet-specified) | `spec.md` §8 Q-01 | fog | idea |
 | 11 | Сайт із випусками на GitHub Pages → [`site`](./features/site/) | рішення Назара 2026-12-23 і 2026-12-24 | M | building |
 | 12 | Випуск у GitHub Actions на Sonnet → [`digest-in-actions`](./features/digest-in-actions/). Охоплює кроки 9 і 10 та досилання з кроку 3 | рішення Назара 2026-12-23 | S | building |
+| 14 | «Усі новини», теги й DuckDB-WASM за вибором → [`site`](./features/site/) US-06 | прохання Назара 2026-12-24 | M | building |
 | 13 | Застосунок для iPhone, iPhone Duo і iPad на даних сайту | лише після підтвердження Назара | fog | idea |
 
 ## Not yet specified
@@ -59,6 +60,7 @@ updated_at: "2026-12-24"
 - Одна новина це одне повідомлення → [`ADR 0005`](./features/digest-pipeline/adr/0005-send-one-telegram-message-per-item.md)
 - Актуальний лог живе в `main`, його оновлює workflow → [`site` ADR 0002](./features/site/adr/0002-let-the-workflow-merge-issues-into-main.md)
 - Випуск проводять окремі кроки workflow, агент лише відбирає → [`digest-in-actions` ADR 0001](./features/digest-in-actions/adr/0001-run-the-digest-in-github-actions.md)
+- Усі новини лежать малими файлами, DuckDB-WASM за вибором → [`site` ADR 0004](./features/site/adr/0004-split-all-news-into-small-files.md)
 - Сайт статичний і публічний, на GitHub Pages → [`site` ADR 0003](./features/site/adr/0003-publish-the-site-on-github-pages.md)
 
 ## Dependency graph

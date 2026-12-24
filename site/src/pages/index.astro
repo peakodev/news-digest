@@ -13,8 +13,8 @@ const cats = renderCategories(categories(latest.items, index.rubrics), 'all');
 const feed = latest.items.map((i) => renderItem(i, index.rubrics, latest.created_at)).join('');
 const tabs = [
   { view: 'latest', name: 'Останні', icon: 'M4 4h14v14H4zM7.5 8.5h7M7.5 12h7' },
+  { view: 'all', name: 'Усі новини', icon: 'M9.5 15.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14 14l4.5 4.5' },
   { view: 'archive', name: 'Архів', icon: 'M3.5 5h15v3.5h-15zM5 8.5V18h12V8.5M9 12h4' },
-  { view: 'search', name: 'Пошук', icon: 'M9.5 15.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14 14l4.5 4.5' },
   { view: 'saved', name: 'Збережені', icon: 'M6 3.5h10v15l-5-3.7-5 3.7z' },
 ];
 ---
@@ -69,11 +69,21 @@ const tabs = [
       <main id="feed" tabindex="-1">
         <button type="button" id="fresh" hidden>Є новий випуск. Показати</button>
         <form id="search" role="search" hidden>
-          <label for="q">Слово із заголовка або опису</label>
+          <label for="q">Пошук за словами</label>
           <input id="q" type="search" autocomplete="off" enterkeyhint="search" />
         </form>
+        <div class="tags filter" id="tags" role="group" aria-label="Теги" hidden>
+          <div id="tag-list" />
+          <button type="button" id="all-tags" aria-expanded="false">Усі теги</button>
+        </div>
         <p id="status" role="status" hidden></p>
+        <section class="engine" id="engine" hidden>
+          <label><input type="checkbox" id="duck" autocomplete="off" /> Шукати через DuckDB у браузері</label>
+          <p id="duck-note" role="status"></p>
+          <details id="sql" hidden><summary>Показати SQL</summary><pre id="sql-text" /></details>
+        </section>
         <div id="list" set:html={feed} />
+        <button type="button" id="next" hidden>Показати ще</button>
       </main>
     </div>
     <script>
