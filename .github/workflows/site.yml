@@ -1,19 +1,13 @@
 name: site
 
-# A digest run in a Claude session can push only to its own branch. This workflow brings the issue into main and rebuilds the website.
+# Publishes the website from main to GitHub Pages.
 on:
-  push:
+  push: # a digest run in a Claude session can push only to its own branch: bring its issue into main first
     branches: ["claude/project-thread-*"]
     paths: ["data/**"]
-  pull_request: # builds and tests the change, deploys nothing
+  pull_request: # builds and tests the change, publishes nothing
     paths: ["site/**", "scripts/**", "tests/**", ".github/workflows/site.yml"]
-  workflow_dispatch:
-  workflow_call: # from "digest", after it put an issue into main
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
+  workflow_dispatch: # also started by "log" below and by the digest workflow
 
 permissions:
   contents: read
@@ -25,6 +19,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,19 +33,37 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --quiet origin "$COMMIT"
           scripts/merge_issue.sh "$COMMIT"
+      - name: Rebuild the website
+        # GitHub lets only main publish to Pages, so this is a run of its own.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --ref main
 
-  site:
-    needs: log
-    if: ${{ !cancelled() && needs.log.result != 'failure' }}
+  build:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A waiting build may be dropped for a newer one: every build takes the latest main.
-    concurrency: ${{ github.event_name == 'pull_request' && github.ref || 'site' }}
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      publish: ${{ steps.pages.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
           persist-credentials: false
+      - name: Look up the address
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url); then
+            echo "$url"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "base=$(sed -E 's|^https?://[^/]+||' <<<"$url")" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages ще не ввімкнено (Settings → Pages → Source: GitHub Actions), тому сайт зібрано, але не опубліковано."
+          fi
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -66,15 +79,25 @@ jobs:
         working-directory: site
       - run: npm run build
         working-directory: site
-      - name: Deploy
-        if: github.event_name != 'pull_request'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::Секретів Cloudflare ще немає, тому сайт зібрано, але не опубліковано."
-            exit 0
-          fi
-          scripts/deploy_site.sh
+          BASE_PATH: ${{ steps.pages.outputs.base }}
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && steps.pages.outputs.enabled
+        with:
+          path: site/dist
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && needs.build.outputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -16,11 +16,12 @@ let renderToken = 0;
 
 // ---------------------------------------------------------------- data
 
+// The site is one page with hash routes, so the data path is relative to it.
 const cache = new Map<string, Promise<unknown>>();
 function load<T>(path: string): Promise<T> {
   let hit = cache.get(path);
   if (!hit) {
-    hit = fetch(`/data/${path}`).then((r) => {
+    hit = fetch(`data/${path}`).then((r) => {
       if (!r.ok) throw new Error(`${path}: ${r.status}`);
       return r.json();
     });
@@ -32,7 +33,7 @@ function load<T>(path: string): Promise<T> {
 
 function readSaved(): Record<string, Item> {
   try {
-    return JSON.parse(localStorage.getItem('saved') ?? '{}');
+    return JSON.parse(localStorage.getItem('brekhunets-saved') ?? '{}');
   } catch {
     return {};
   }
@@ -145,7 +146,7 @@ async function show() {
     }
   } catch {
     // An expired sign-in and a lost connection look the same to a script; a reload solves both.
-    if (token === renderToken) status('Не вдалося завантажити. Онови сторінку, щоб увійти знову.');
+    if (token === renderToken) status('Не вдалося завантажити. Перевір з’єднання й онови сторінку.');
   }
 }
 
@@ -162,7 +163,7 @@ function toggleSaved(id: string) {
   if (id in saved) delete saved[id];
   else if (shown.has(id)) saved[id] = shown.get(id)!;
   try {
-    localStorage.setItem('saved', JSON.stringify(saved));
+    localStorage.setItem('brekhunets-saved', JSON.stringify(saved));
   } catch {
     status('Браузер не дозволив зберегти новину.');
   }
@@ -204,14 +205,14 @@ $('theme').addEventListener('click', () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   root.dataset.theme = dark ? 'light' : 'dark';
-  try { localStorage.setItem('theme', root.dataset.theme); } catch { /* the choice lasts for this visit */ }
+  try { localStorage.setItem('brekhunets-theme', root.dataset.theme); } catch { /* the choice lasts for this visit */ }
 });
 let typing = 0;
 $('q').addEventListener('input', () => {
   clearTimeout(typing);
   typing = window.setTimeout(() => {
     const token = ++renderToken;
-    drawSearch(token).catch(() => status('Не вдалося завантажити. Онови сторінку, щоб увійти знову.'));
+    drawSearch(token).catch(() => status('Не вдалося завантажити. Перевір з’єднання й онови сторінку.'));
   }, 150);
 });
 $('search').addEventListener('submit', (e) => { e.preventDefault(); $('q').blur(); });
@@ -222,7 +223,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || Date.now() - checked < 5 * 60_000) return;
   checked = Date.now();
   try {
-    const index: Index = await (await fetch('/data/index.json', { cache: 'no-cache' })).json();
+    const index: Index = await (await fetch('data/index.json', { cache: 'no-cache' })).json();
     $('fresh').hidden = index.issues[0]?.id === latestId;
   } catch { /* offline: keep showing what is here */ }
 });
