@@ -156,7 +156,7 @@ sequenceDiagram
 
 | Story | Потік | Критерії |
 |---|---|---|
-| US-01 | Читання | AC-01, AC-02, AC-10 |
+| US-01 | Читання | AC-01, AC-02, AC-10, AC-11 |
 | US-02 | Читання | AC-03, AC-04 |
 | US-03 | Читання, лише в браузері | AC-05 |
 | US-04 | Від випуску до сайту; Читання | AC-06, AC-07 |
@@ -183,8 +183,9 @@ sequenceDiagram
 | Concept | Convention | Where defined |
 |---|---|---|
 | Escaping | увесь текст і адреси екрануються; посилання лише `http` і `https` | `site/src/lib/feed.ts`, `scripts/export_site.py` |
-| Content policy | лише власні скрипти, стилі й дані; прохання не індексувати | `site/src/pages/*.astro` |
+| Content policy | лише власні скрипти, стилі й дані; картинки з будь-якого `https`; прохання не індексувати | `site/src/pages/*.astro` |
 | Permissions | право писати в `main` має лише крок `log`, право на Pages лише крок `publish` | `.github/workflows/site.yml` |
+| Pictures | адресу `og:image` статті шукає `nd.py images` і дописує в `item_images`; сам файл не копіюється, браузер бере його в джерела без referrer; картинку, спільну для трьох і більше новин, вважаємо логотипом | `scripts/nd.py`, `scripts/export_site.py` |
 | Layout | одна колонка до 700 px, далі дві; нижні вкладки на телефоні, бічні на закритому Duo | `site/src/styles/site.css` |
 | Time | UTC у даних, `Europe/Kyiv` на екрані | `site/src/lib/feed.ts` |
 | Versioning | поле `version` у кожному файлі даних | [`contracts/feed.md`](./contracts/feed.md) |

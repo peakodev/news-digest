@@ -145,7 +145,6 @@ async function show() {
       if (token === renderToken) drawIssue(issue, index.rubrics);
     }
   } catch {
-    // An expired sign-in and a lost connection look the same to a script; a reload solves both.
     if (token === renderToken) status('Не вдалося завантажити. Перевір з’єднання й онови сторінку.');
   }
 }
@@ -228,6 +227,11 @@ document.addEventListener('visibilitychange', async () => {
   } catch { /* offline: keep showing what is here */ }
 });
 $('fresh').addEventListener('click', () => { location.hash = ''; location.reload(); });
+
+// A picture that its site does not give leaves no hole. Load errors do not bubble, so listen on the way down.
+const dropPicture = (img: Element) => img.closest('.picture')?.remove();
+document.addEventListener('error', (e) => { if (e.target instanceof HTMLImageElement) dropPicture(e.target); }, true);
+for (const img of document.querySelectorAll<HTMLImageElement>('.picture img')) if (img.complete && !img.naturalWidth) dropPicture(img);
 
 addEventListener('hashchange', () => void show());
 if (route().view === 'latest') {

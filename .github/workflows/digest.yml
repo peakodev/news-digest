@@ -104,6 +104,7 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python scripts/nd.py ingest run/selection.json
       - run: python scripts/nd.py embed || true
+      - run: python scripts/nd.py images || true
       - name: Show the issue
         run: git ls-files --others --exclude-standard digests | xargs cat >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

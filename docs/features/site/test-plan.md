@@ -32,6 +32,7 @@ feature_size: "M"
 | AC-08 | an issue reaches main | integration | автотест; мердж перевірено й на справжньому лозі |
 | AC-09 | anything more than an issue is refused | integration | автотест |
 | AC-10 | failed loading asks to reload | e2e | перевірено вручну |
+| AC-11 | a missing picture leaves no hole | integration, e2e | пошук картинки й відсів логотипів: автотест; у браузері перевірено вручну |
 
 ## Edge cases / error paths
 

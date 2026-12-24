@@ -70,6 +70,13 @@ h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; }
 .rubric { color: var(--ac); font-weight: 600; }
 .item h2 { margin-top: 8px; font: 600 21px/1.28 var(--serif); letter-spacing: -0.005em; }
 .item-lead h2 { font-size: 26px; }
+.picture { display: block; overflow: hidden; border-radius: 6px; background: var(--ln); }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.item-lead .picture { aspect-ratio: 1.91; margin-top: 12px; }
+.item-lead .picture + h2 { margin-top: 14px; }
+.item:not(.item-lead) .picture { float: right; width: 104px; aspect-ratio: 1; margin: 12px 0 8px 16px; }
+@media (min-width: 560px) { .item:not(.item-lead) .picture { width: 168px; aspect-ratio: 1.5; margin-left: 24px; } }
+.sources { clear: right; }
 .summary { margin-top: 10px; }
 .sources, .actions { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 14px; }
 .sources { margin-top: 6px; }
