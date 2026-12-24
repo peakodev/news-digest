@@ -78,6 +78,13 @@ export function partsEngine(catalog: Catalog, loadFile: Load): Engine {
   };
 }
 
+/** One news by its id, for its own page. */
+export async function oneNews(catalog: Catalog, id: string, loadFile: Load): Promise<NewsItem | undefined> {
+  const load: Load = (path) => loadFile(`${path}?v=${catalog.build}`);
+  const place = (await load<string[]>('ids.json')).indexOf(id);
+  return place < 0 ? undefined : (await read(catalog, [place], load))[0];
+}
+
 async function read(catalog: Catalog, places: number[], load: Load): Promise<NewsItem[]> {
   const numbers = [...new Set(places.map((n) => Math.floor(n / catalog.part)))];
   const parts = new Map(await Promise.all(numbers.map(async (p) => [p, await load<NewsItem[]>(`news/${p}.json`)] as const)));

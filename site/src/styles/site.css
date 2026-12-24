@@ -130,6 +130,8 @@ code { font: 0.9em ui-monospace, Menlo, monospace; }
 .answer th, .answer td { padding: 8px 16px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ln); }
 .answer th { font-weight: 600; color: var(--mt); white-space: nowrap; }
 .answer td { min-width: 72px; max-width: 420px; overflow-wrap: break-word; }
+.answer td a { text-underline-offset: 3px; }
+.whole { display: inline-flex; align-items: center; min-height: 48px; font-size: 14px; font-weight: 600; color: var(--ac); text-decoration: none; }
 .answer .number { text-align: right; font-variant-numeric: tabular-nums; }
 .answer .none { color: var(--mt); }
 .wrong { margin: 12px 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Menlo, monospace; background: var(--sf); border-radius: 6px; }

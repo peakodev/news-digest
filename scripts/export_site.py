@@ -181,6 +181,7 @@ def write(out: Path, index: dict, issues: dict[str, dict], news: list[dict]) -> 
 
     for n in range(0, len(news), PART):
         dump(f"news/{n // PART}.json", news[n:n + PART])
+    dump("ids.json", [it["id"] for it in news])
     uses = Counter(t["id"] for it in news for t in it["tags"])
     names = {t["id"]: t["name"] for it in news for t in it["tags"]}
     order = [k for k, _ in sorted(uses.items(), key=lambda u: (-u[1], u[0]))]

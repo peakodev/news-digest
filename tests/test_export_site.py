@@ -71,6 +71,10 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([(i["id"], i["issue"], i["title"]) for i in news],
                          [("a", "d2", "Нова назва"), ("b", "d2", "Вада"), ("c", None, "Поза випуском")])
 
+    def test_ids_lie_in_the_places_of_the_news(self):
+        files = self.written()
+        self.assertEqual(files["ids.json"], [i["id"] for i in files["news/0.json"]])
+
     def test_news_outside_issues_are_not_in_issues(self):
         self.assertNotIn("c", [i["id"] for issue in self.issues.values() for i in issue["items"]])
 

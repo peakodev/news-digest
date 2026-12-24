@@ -63,7 +63,12 @@ function conditions(q: Query): { base: string[]; category: string[] } {
 const where = (list: string[]) => (list.length ? `\nWHERE ${list.join('\n  AND ')}` : '');
 
 export interface Table { columns: string[]; rows: unknown[][]; ms: number }
-export interface Duck { engine: Engine; run(sql: string): Promise<Table> }
+export interface Duck {
+  engine: Engine;
+  run(sql: string): Promise<Table>;
+  /** {title: id}; when news share a title, the newest one. */
+  byTitle(titles: string[]): Promise<Map<string, string>>;
+}
 
 /** Plain values of a cell: lists stay lists, dates become text, `{name, url}` becomes its fields. */
 function plain(value: unknown, type: string): unknown {
@@ -89,6 +94,11 @@ export async function openDuck(catalog: Catalog): Promise<Duck> {
       const columns = fields.map((_, i) => table.getChildAt(i)!);
       const rows = Array.from({ length: table.numRows }, (_, n) => columns.map((c, i) => plain(c.get(n), String(fields[i]!.type))));
       return { columns: fields.map((f) => f.name), rows, ms };
+    },
+    async byTitle(titles) {
+      // By file and not by name: a query may have made its own `news`.
+      const found = await db.query(`SELECT title, arg_max(id, shown_at) AS id FROM read_parquet('news.parquet') WHERE title IN (${titles.map(quote).join(', ')}) GROUP BY title`);
+      return new Map(found.toArray().map((r) => [r.title as string, r.id as string]));
     },
   };
 }
