@@ -1,18 +1,22 @@
 import {
   categories, esc, issueDate, renderCategories, renderItem, rich,
-  type FoundItem, type Index, type Issue, type Item,
+  type Index, type Issue, type IssueHead, type Item,
 } from './feed';
+import { partsEngine, type Catalog, type Engine, type Found, type Query, type TagCount } from './news';
 
-type View = 'latest' | 'archive' | 'search' | 'saved' | 'issue';
+type View = 'latest' | 'all' | 'archive' | 'saved' | 'issue';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TITLES: Record<View, string> = {
-  latest: 'Останні новини', issue: 'Випуск', archive: 'Архів', search: 'Пошук', saved: 'Збережені',
+  latest: 'Останні новини', issue: 'Випуск', all: 'Усі новини', archive: 'Архів', saved: 'Збережені',
 };
-const PAGE = 50;
+const PAGE = 20;
+const TAGS = 8;
 const latestId = document.body.dataset.latest!;
 const shown = new Map<string, Item>();
 let renderToken = 0;
+let pagesShown = 1;
+const OFFLINE = 'Не вдалося завантажити. Перевір з’єднання й онови сторінку.';
 
 // ---------------------------------------------------------------- data
 
@@ -22,6 +26,7 @@ function load<T>(path: string): Promise<T> {
   let hit = cache.get(path);
   if (!hit) {
     hit = fetch(`data/${path}`).then((r) => {
+      if (r.status === 404 && path.startsWith('words/')) return null;
       if (!r.ok) throw new Error(`${path}: ${r.status}`);
       return r.json();
     });
@@ -80,40 +85,147 @@ function drawIssue(issue: Issue, rubrics: Record<string, string>) {
   draw(issue.items, rubrics, issue.created_at);
 }
 
-function drawArchive(index: Index) {
-  $('list').innerHTML = index.issues
-    .map((i) => `<a class="past" href="#/issue/${esc(i.id)}"><span class="meta"><span>${esc(issueDate(i.created_at))}</span><span>Новин: ${i.count}</span></span><span class="past-text">${rich(i.highlights)}</span></a>`)
-    .join('');
+/** Shows the button for the next page; without `next` there is nothing more. */
+function offerMore(next?: () => Promise<void>) {
+  const button = $<HTMLButtonElement>('next');
+  button.hidden = !next;
+  button.disabled = false;
+  button.onclick = next ? () => {
+    button.disabled = true;
+    next().catch(() => {
+      button.disabled = false;
+      status(OFFLINE);
+    });
+  } : null;
 }
 
-async function drawSearch(token: number) {
-  const query = $<HTMLInputElement>('q').value.trim().toLocaleLowerCase('uk');
-  if (query.length < 2) {
-    draw([], {});
-    return status('');
+const pastIssue = (i: IssueHead) =>
+  `<a class="past" href="#/issue/${esc(i.id)}"><span class="meta"><span>${esc(issueDate(i.created_at))}</span><span>Новин: ${i.count}</span></span><span class="past-text">${rich(i.highlights)}</span></a>`;
+
+async function drawArchive(index: Index, token: number, pages: number) {
+  let part = index.older;
+  $('list').innerHTML = index.issues.map(pastIssue).join('');
+  const next = async () => {
+    const issues = await load<IssueHead[]>(`archive/${part - 1}.json`);
+    if (token !== renderToken) return;
+    part--;
+    pagesShown++;
+    $('list').insertAdjacentHTML('beforeend', issues.map(pastIssue).join(''));
+    offerMore(part ? next : undefined);
+  };
+  offerMore(part ? next : undefined);
+  while (part && pagesShown < pages && token === renderToken) await next();
+}
+
+function query(): Query {
+  const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  return { category: params.get('cat') ?? 'all', tags: params.getAll('tag'), text: params.get('q') ?? '' };
+}
+
+function queryUrl(q: Query): string {
+  const params = new URLSearchParams();
+  if (q.text) params.set('q', q.text);
+  if (q.category !== 'all') params.set('cat', q.category);
+  for (const t of q.tags) params.append('tag', t);
+  return `#/all${params.size ? `?${params}` : ''}`;
+}
+
+function drawTags(q: Query, catalog: Catalog, tags: TagCount[]) {
+  const names = new Map(catalog.tags);
+  const chosen = q.tags.map((id) =>
+    `<a class="on" href="${esc(queryUrl({ ...q, tags: q.tags.filter((t) => t !== id) }))}" aria-label="Прибрати тег ${esc(names.get(id) ?? id)}">#${esc(names.get(id) ?? id)} <span aria-hidden="true">×</span></a>`);
+  const others = tags.map((t, i) =>
+    `<a href="${esc(queryUrl({ ...q, tags: [...q.tags, t.id] }))}"${i < TAGS ? '' : ' class="rare"'}>#${esc(t.name)} <span>${t.count}</span></a>`);
+  $('tag-list').innerHTML = [...chosen, ...others].join('');
+  $('all-tags').hidden = tags.length <= TAGS;
+  $('tags').hidden = !chosen.length && !others.length;
+}
+
+let duck: Promise<Engine> | undefined;
+const usesDuck = () => $<HTMLInputElement>('duck').checked;
+
+async function engine(catalog: Catalog): Promise<Engine> {
+  if (!usesDuck()) return partsEngine(catalog, load);
+  if (!duck) {
+    status('Завантажую DuckDB, близько 10 МБ. Наступного разу він візьметься з пам’яті браузера.');
+    duck = import('./duck').then((m) => m.duckEngine(catalog));
+    duck.catch(() => { duck = undefined; });
   }
-  const [index, all] = await Promise.all([load<Index>('index.json'), load<{ items: FoundItem[] }>('search.json')]);
+  try {
+    return await duck;
+  } catch (e) {
+    console.error(e);
+    $<HTMLInputElement>('duck').checked = false;
+    $('duck-note').textContent = 'DuckDB тут не запустився, тому список зібрано звичайним способом.';
+    return partsEngine(catalog, load);
+  }
+}
+
+function drawReport(report: Found['report']) {
+  $('sql').hidden = !report;
+  if (!report) return;
+  $('duck-note').textContent = `Запуск DuckDB: ${Math.round(report.startMs)} мс, три запити: ${Math.round(report.queryMs)} мс.`;
+  $('sql-text').textContent = report.sql;
+}
+
+async function drawAll(token: number, pages: number) {
+  const q = query();
+  const catalog = await load<Catalog>('catalog.json');
+  $('duck-note').textContent = '';
+  const ask = await engine(catalog);
+  const found = await ask(q, 0, pages * PAGE);
   if (token !== renderToken) return;
-  const words = query.split(/\s+/);
-  const found = all.items.filter((i) => {
-    const text = `${i.title} ${i.summary}`.toLocaleLowerCase('uk');
-    return words.every((w) => text.includes(w));
-  });
-  draw(found.slice(0, PAGE), index.rubrics);
-  status(!found.length ? 'Нічого не знайдено. Спробуй інше слово.'
-    : found.length > PAGE ? `Знайдено ${found.length}, показано найновіші ${PAGE}.` : `Знайдено: ${found.length}`);
+  draw([], catalog.rubrics);
+  $('cats').innerHTML = renderCategories(found.categories, q.category);
+  // On a phone the categories are one long row: keep the chosen one in sight.
+  const pressed = $('cats').querySelector<HTMLElement>('[aria-pressed=true]');
+  if (pressed) $('cats').scrollLeft = pressed.offsetLeft - 60;
+  drawTags(q, catalog, found.tags);
+  drawReport(found.report);
+  status(found.total ? `Новин: ${found.total}` : 'Нічого не знайдено. Спробуй інше слово або прибери тег чи категорію.');
+  let count = 0;
+  const add = (items: Found['items']) => {
+    for (const i of items) shown.set(i.id, i);
+    $('list').insertAdjacentHTML('beforeend', items.map((i) => renderItem({ ...i, headline: false, published_at: i.at }, catalog.rubrics, '')).join(''));
+    count += items.length;
+    pagesShown = Math.ceil(count / PAGE);
+    markSaved();
+    offerMore(count < found.total ? next : undefined);
+  };
+  const next = async () => {
+    const { items } = await ask(q, count, PAGE);
+    if (token === renderToken) add(items);
+  };
+  add(found.items);
 }
 
 // ---------------------------------------------------------------- navigation
 
 function route(): { view: View; id: string } {
-  const [, view = 'latest', id = ''] = location.hash.split('/');
+  const [, view = 'latest', id = ''] = location.hash.split('?')[0]!.split('/');
   if (view === 'issue' && /^d[\w]+$/.test(id)) return id === latestId ? { view: 'latest', id } : { view, id };
-  return { view: view === 'archive' || view === 'search' || view === 'saved' ? view : 'latest', id: latestId };
+  if (view === 'search') return { view: 'all', id }; // the address before "all news" took search over
+  return { view: view === 'archive' || view === 'all' || view === 'saved' ? view : 'latest', id: latestId };
+}
+
+// Where the reader was on every address of this visit, so that Back returns to the same news.
+const visited = new Map<string, { y: number; pages: number; category: string }>();
+let address = location.hash;
+let followed = false; // a link was pressed, so the address opens from its top
+
+function leave() {
+  const category = document.querySelector<HTMLElement>('#cats [aria-pressed=true]')?.dataset.cat ?? 'all';
+  visited.set(address, { y: scrollY, pages: pagesShown, category });
+  address = location.hash;
+  const back = followed ? undefined : visited.get(address);
+  followed = false;
+  return back ?? { y: 0, pages: 1, category: 'all' };
 }
 
 async function show() {
   const token = ++renderToken;
+  const back = leave();
+  pagesShown = 1;
   const { view, id } = route();
   document.body.dataset.view = view;
   $('title').textContent = TITLES[view];
@@ -121,7 +233,10 @@ async function show() {
     if (t.dataset.tab === (view === 'issue' ? 'archive' : view)) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
   }
-  $('search').hidden = view !== 'search';
+  $('search').hidden = view !== 'all';
+  $('tags').hidden = true;
+  $('engine').hidden = view !== 'all';
+  offerMore();
   $('intro').hidden = true;
   $('date').textContent = '';
   $('cats').innerHTML = '';
@@ -132,10 +247,11 @@ async function show() {
   try {
     const index = await load<Index>('index.json');
     if (token !== renderToken) return;
-    if (view === 'archive') drawArchive(index);
-    else if (view === 'search') {
-      await drawSearch(token);
-      $('q').focus();
+    if (view === 'archive') await drawArchive(index, token, back.pages);
+    else if (view === 'all') {
+      const { text } = query();
+      if ($<HTMLInputElement>('q').value.trim() !== text) $<HTMLInputElement>('q').value = text;
+      await drawAll(token, back.pages);
     } else if (view === 'saved') {
       const saved = Object.values(readSaved()).reverse();
       draw(saved, index.rubrics);
@@ -144,8 +260,11 @@ async function show() {
       const issue = await load<Issue>(`issues/${id}.json`);
       if (token === renderToken) drawIssue(issue, index.rubrics);
     }
+    if (token !== renderToken) return;
+    if (view !== 'all' && back.category !== 'all') filter(back.category);
+    if (back.y) scrollTo(0, back.y);
   } catch {
-    if (token === renderToken) status('Не вдалося завантажити. Перевір з’єднання й онови сторінку.');
+    if (token === renderToken) status(OFFLINE);
   }
 }
 
@@ -195,6 +314,11 @@ $('list').addEventListener('click', (e) => {
 $('cats').addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-cat]');
   if (!button) return;
+  if (route().view === 'all') {
+    followed = true;
+    location.hash = queryUrl({ ...query(), category: button.dataset.cat! });
+    return;
+  }
   filter(button.dataset.cat!);
   const top = $('feed').getBoundingClientRect().top + scrollY - $('cats').offsetHeight;
   if (scrollY > top) scrollTo(0, Math.max(0, top));
@@ -206,15 +330,34 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('brekhunets-theme', root.dataset.theme); } catch { /* the choice lasts for this visit */ }
 });
+document.addEventListener('click', (e) => {
+  const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]');
+  if (link && link.hash !== location.hash) followed = true;
+});
+$('all-tags').addEventListener('click', () => {
+  const open = $('tags').classList.toggle('open');
+  $('all-tags').setAttribute('aria-expanded', String(open));
+  $('all-tags').textContent = open ? 'Менше тегів' : 'Усі теги';
+});
 let typing = 0;
+function redrawAll() {
+  pagesShown = 1;
+  const token = ++renderToken;
+  drawAll(token, 1).catch(() => { if (token === renderToken) status(OFFLINE); });
+}
+function searchTyped() {
+  clearTimeout(typing);
+  // A search is one step of the history, not a step for every letter.
+  history.replaceState(null, '', queryUrl({ ...query(), text: $<HTMLInputElement>('q').value.trim() }));
+  address = location.hash;
+  redrawAll();
+}
+$('duck').addEventListener('change', redrawAll);
 $('q').addEventListener('input', () => {
   clearTimeout(typing);
-  typing = window.setTimeout(() => {
-    const token = ++renderToken;
-    drawSearch(token).catch(() => status('Не вдалося завантажити. Перевір з’єднання й онови сторінку.'));
-  }, 150);
+  typing = window.setTimeout(() => { if (route().view === 'all') searchTyped(); }, 200);
 });
-$('search').addEventListener('submit', (e) => { e.preventDefault(); $('q').blur(); });
+$('search').addEventListener('submit', (e) => { e.preventDefault(); searchTyped(); $('q').blur(); });
 
 // A Home Screen app stays open for days, so look for a new issue when the reader comes back.
 let checked = Date.now();
@@ -233,6 +376,7 @@ const dropPicture = (img: Element) => img.closest('.picture')?.remove();
 document.addEventListener('error', (e) => { if (e.target instanceof HTMLImageElement) dropPicture(e.target); }, true);
 for (const img of document.querySelectorAll<HTMLImageElement>('.picture img')) if (img.complete && !img.naturalWidth) dropPicture(img);
 
+history.scrollRestoration = 'manual';
 addEventListener('hashchange', () => void show());
 if (route().view === 'latest') {
   // The first screen is already in the page; the data is only needed for saving and sharing.

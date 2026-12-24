@@ -8,15 +8,20 @@ Contract: docs/features/site/contracts/feed.md. Reads the log, never writes to i
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import urllib.parse
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
-import nd
+import duckdb
 
-SCHEMA_VERSION = 1
+import nd
+import tags
+
+SCHEMA_VERSION = 2
+PART = 20  # news or issues in one file, so a page never loads the whole archive
 RUBRICS = {
     "models": "AI-моделі",
     "agents": "Агенти",
@@ -64,12 +69,20 @@ def pictures(con, shared: int = 2) -> dict[str, str]:
     return {i: url for i, url in rows if uses[url] <= shared and url.startswith("https://")}
 
 
+def shown_tags(con) -> tuple[dict, dict[str, list[str]]]:
+    """Tags of the news that the site shows. Other news of the log must not leave even a count."""
+    rows = con.execute("SELECT item_id, title_uk, tags, entities FROM current_items "
+                       "WHERE item_id IN (SELECT item_id FROM digest_items) ORDER BY item_id").fetchall()
+    return tags.tag_news({i: (title or "", t or [], e or []) for i, title, t, e in rows}, tags.Vocabulary.load())
+
+
 def build(con) -> tuple[dict, dict[str, dict]]:
     """Return (index, {issue_id: issue}), newest issue first. Empty issues are left out."""
     urls: dict[str, list[str]] = {}
     for item_id, url in con.execute("SELECT item_id, url FROM item_urls ORDER BY recorded_at, url").fetchall():
         urls.setdefault(item_id, []).append(url)
     images = pictures(con)
+    names, tagged = shown_tags(con)
     items: dict[str, list[dict]] = {}
     for did, iid, version, rubric, headline, title, summary, published in con.execute(ITEMS_SQL).fetchall():
         items.setdefault(did, []).append({
@@ -81,6 +94,7 @@ def build(con) -> tuple[dict, dict[str, dict]]:
             "summary": summary or "",
             "published_at": iso(published),
             "image": images.get(iid),
+            "tags": [{"id": k, "name": names[k]["name"]} for k in tagged.get(iid, [])],
             "sources": sources(urls.get(iid, [])),
         })
     issues, index = {}, []
@@ -94,23 +108,90 @@ def build(con) -> tuple[dict, dict[str, dict]]:
     return {"version": SCHEMA_VERSION, "rubrics": RUBRICS, "issues": index}, issues
 
 
+def all_news(issues: dict[str, dict]) -> list[dict]:
+    """Every item once, as its newest issue shows it.
+
+    The place in this list is the item's address on the site. New items only go to the end, so a page
+    that was opened before the latest issue still finds what it looks for.
+    """
+    news: dict[str, dict] = {}
+    for did, issue in reversed(issues.items()):
+        for it in issue["items"]:
+            # Journals date articles ahead, so nothing is newer than the issue that brought it.
+            at = min(it["published_at"] or issue["created_at"], issue["created_at"])
+            news[it["id"]] = {**it, "at": at, "issue": did}  # a known key keeps its place
+    return list(news.values())
+
+
+def words(text: str) -> set[str]:
+    """`gpt-6.3` gives itself and `6.3`: the search looks at how words begin, so `gpt` finds it too.
+
+    Must match `words` in site/src/lib/news.ts.
+    """
+    out = set()
+    for word in re.findall(r"\w+(?:[.'-]\w+)*", re.sub("[’ʼ`]", "'", text.lower())):
+        out.update((word, *(word[m.end():] for m in re.finditer(r"[.'-]", word))))
+    return {w for w in out if len(w) > 1}
+
+
+def shard(word: str) -> str:
+    """The file of a word: its first two letters as numbers, because file names with Cyrillic are fragile."""
+    return "-".join(f"{ord(c):x}" for c in word[:2])
+
+
+def write_parquet(path: Path, news: list[dict]) -> None:
+    """The same news as one table, for DuckDB in the browser (site/src/lib/duck.ts)."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE news (place INTEGER, id VARCHAR, issue VARCHAR, shown_at VARCHAR, rubric VARCHAR, updated BOOLEAN, "
+                "title VARCHAR, summary VARCHAR, image VARCHAR, sources VARCHAR, tags VARCHAR[], tag_names VARCHAR)")
+    con.executemany(f"INSERT INTO news VALUES ({', '.join('?' * 12)})", [
+        (n, it["id"], it["issue"], it["at"], it["rubric"], it["updated"], it["title"], it["summary"], it["image"],
+         json.dumps(it["sources"], ensure_ascii=False), [t["id"] for t in it["tags"]],
+         " ".join(t["name"] for t in it["tags"])) for n, it in enumerate(news)])
+    con.execute(f"COPY (FROM news ORDER BY shown_at DESC, place DESC) TO '{path}' (FORMAT parquet, COMPRESSION zstd)")
+
+
 def write(out: Path, index: dict, issues: dict[str, dict]) -> None:
     if out.exists():
         shutil.rmtree(out)
-    (out / "issues").mkdir(parents=True)
 
-    def dump(path: Path, value) -> None:
-        path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+    def dump(path: str, value) -> None:
+        file = out / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
-    dump(out / "index.json", index)
     for did, issue in issues.items():
-        dump(out / "issues" / f"{did}.json", issue)
-    # One entry per item for search: the newest issue that shows it wins.
-    seen: dict[str, dict] = {}
-    for did, issue in issues.items():
-        for it in issue["items"]:
-            seen.setdefault(it["id"], {**it, "issue": did})
-    dump(out / "search.json", {"version": SCHEMA_VERSION, "items": list(seen.values())})
+        dump(f"issues/{did}.json", issue)
+    # The index keeps the newest issues; the older ones lie in full parts, the oldest in part 0.
+    heads = index["issues"]
+    older = max(0, len(heads) // PART - 1)
+    for n in range(older):
+        end = len(heads) - n * PART
+        dump(f"archive/{n}.json", heads[end - PART:end])
+    dump("index.json", {**index, "issues": heads[:len(heads) - older * PART], "older": older})
+
+    news = all_news(issues)
+    for n in range(0, len(news), PART):
+        dump(f"news/{n // PART}.json", news[n:n + PART])
+    uses = Counter(t["id"] for it in news for t in it["tags"])
+    names = {t["id"]: t["name"] for it in news for t in it["tags"]}
+    order = [k for k, _ in sorted(uses.items(), key=lambda u: (-u[1], u[0]))]
+    place = {k: n for n, k in enumerate(order)}
+    rubrics = list(index["rubrics"])
+    dump("catalog.json", {
+        "version": SCHEMA_VERSION, "latest": heads[0]["id"], "part": PART, "rubrics": index["rubrics"],
+        "tags": [[k, names[k]] for k in order],
+        "newest": sorted(range(len(news)), key=lambda n: (news[n]["at"], n), reverse=True),
+        "rubric": [rubrics.index(it["rubric"]) for it in news],
+        "tagged": [[place[t["id"]] for t in it["tags"]] for it in news],
+    })
+    write_parquet(out / "news.parquet", news)
+    shards: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for n, it in enumerate(news):
+        for w in sorted(words(" ".join([it["title"], it["summary"], *(t["name"] for t in it["tags"])]))):
+            shards[shard(w)][w].append(n)
+    for name, found in shards.items():
+        dump(f"words/{name}.json", found)
 
 
 def main() -> int:

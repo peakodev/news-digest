@@ -89,6 +89,9 @@ scripts/export_site.py       лог → JSON
 scripts/merge_issue.sh       гілка запуску → main, лише додавання
 .github/workflows/site.yml   порядок кроків
 site/src/pages/index.astro   сторінка з останнім випуском
+site/src/lib/news.ts         «Усі новини»: фільтр і пошук по малих файлах
+site/src/lib/duck.ts         те саме через DuckDB-WASM, за вибором
+scripts/tags.py              теги за словником config/tags.toml
 site/src/lib/feed.ts         типи контракту й розмітка новини, спільні для збірки та браузера
 site/src/lib/app.ts          розділи, фільтр, пошук, збережене
 site/public/                 іконки, маніфест, вибір теми
@@ -175,8 +178,8 @@ sequenceDiagram
 
 **Monitoring:** помилка workflow приходить листом від GitHub.
 
-**Scaling thresholds:** на 37 випусках дані займають 1,5 МБ. `search.json` росте з кожним випуском; коли він
-перевищить кілька мегабайтів, пошук слід розбити за місяцями або винести на сервер.
+**Scaling thresholds:** росте лише `catalog.json`: 9 КБ на 842 новини і 32 КБ на 10 000 (стиснено, лог збільшено штучно).
+Найбільший файл покажчика слів за 10 000 новин має 44 КБ. Решта частин не росте. → [ADR 0004](./adr/0004-split-all-news-into-small-files.md)
 
 ## 8. Crosscutting concepts
 

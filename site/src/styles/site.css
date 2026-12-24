@@ -78,6 +78,16 @@ h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; }
 @media (min-width: 560px) { .item:not(.item-lead) .picture { width: 168px; aspect-ratio: 1.5; margin-left: 24px; } }
 .sources { clear: right; }
 .summary { margin-top: 10px; }
+.tags { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13px; line-height: 1.4; color: var(--mt); }
+.item .tags { clear: right; margin-top: 8px; }
+.tags a, #all-tags { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; text-decoration: none; }
+.filter { padding: 6px 0 0; }
+.filter a, #all-tags { min-height: 36px; font-size: 14px; }
+.filter a span { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.filter .on { padding: 0 10px; margin: 2px 0; min-height: 32px; border-radius: 16px; font-weight: 600; color: var(--bg); background: var(--ac); }
+.filter:not(.open) .rare { display: none; }
+#tag-list { display: contents; }
+#all-tags { font-weight: 600; color: var(--ac); }
 .sources, .actions { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 14px; }
 .sources { margin-top: 6px; }
 .sources a, .actions > * { display: flex; align-items: center; gap: 7px; min-height: 44px; }
@@ -100,9 +110,16 @@ code { font: 0.9em ui-monospace, Menlo, monospace; }
   color: var(--tx); background: var(--sf); border: 1px solid var(--mt); border-radius: 8px;
 }
 #status { padding: 16px 0; color: var(--mt); }
+[data-view='all'] #status { padding: 8px 0 0; }
+.engine { padding: 0; font-size: 14px; color: var(--mt); }
+.engine label, .engine summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.engine input { width: 18px; height: 18px; accent-color: var(--ac); }
+.engine pre { margin: 0; padding: 12px; overflow-x: auto; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--sf); border-radius: 6px; }
+#next { display: block; width: 100%; min-height: 48px; margin: 20px 0; font-weight: 600; color: var(--ac); background: var(--sf); border-radius: 8px; }
+#next:disabled { opacity: 0.6; }
 #fresh { display: block; width: 100%; min-height: 48px; margin-top: 14px; font-weight: 600; color: var(--ac); background: var(--sf); border-radius: 8px; }
 @media (hover: hover) {
-  a:hover, .tabs a:hover, .cats button:hover, .actions button:hover, #theme:hover { color: var(--ac); }
+  a:not(.on):hover, .tabs a:hover, .cats button:hover, .actions button:hover, #theme:hover { color: var(--ac); }
 }
 
 /* A closed iPhone Duo is wide and short, and Apple puts the controls on its side. */
