@@ -2,23 +2,23 @@
 status: Draft
 owner: "Nazar"
 reviewers: []
-updated_at: "2026-12-23"
+updated_at: "2026-12-24"
 feature_size: "M"
 target_surfaces: [web, worker]
 ---
 
 # Software Architecture Document — site
 
-> **Стан:** 2026-12-23. Описує код із цієї гілки. У Cloudflare сайт ще не розгорнуто.
+> **Стан:** 2026-12-24. Описує код із цієї гілки. Сайт чекає на ввімкнення GitHub Pages.
 
 ## 1. Introduction and goals
 
 **Intent.** Після кожного випуску GitHub Actions переносить лог у `main`, перетворює його на JSON, збирає статичний
-сайт і викладає його в Cloudflare за входом через GitHub.
+сайт і публікує його на GitHub Pages.
 
 **Top-3 quality goals (1-liners; full scenarios in §10):**
 
-1. Приватність: без входу не видно жодного файла з новинами.
+1. Без зайвого: публікуються лише випуски, а код, лог і профіль лишаються приватними.
 2. Самостійність: від випуску до сайту немає ручних кроків.
 3. Зручне читання: один сайт для телефона, складаного iPhone Duo, iPad і комп'ютера.
 
@@ -32,10 +32,10 @@ target_surfaces: [web, worker]
 ## 2. Constraints
 
 **Technical.**
-- GitHub Pages на особистому акаунті не буває приватним: доступ за входом є лише в Enterprise Cloud.
+- GitHub Pages на особистому акаунті завжди публічний; для приватного репозиторію потрібен план Pro.
+- Публікувати на Pages може лише запуск із `main`.
 - Запуск випуску пушить тільки у свою гілку `claude/project-thread-*`.
-- Пуш із `GITHUB_TOKEN` не запускає інших workflow, тож мердж і збірка живуть в одному.
-- Захист Cloudflare Access вмикається в панелі, а не у файлі `wrangler.jsonc`.
+- Пуш із `GITHUB_TOKEN` не запускає інших workflow, тож після мерджу збірка стартує окремою командою.
 
 **Organisational.**
 - Одна людина, без бюджету на сервери.
@@ -48,7 +48,7 @@ target_surfaces: [web, worker]
 
 ## 3. Context and scope
 
-Межа довіри проходить перед сайтом: Cloudflare Access пускає лише обрані акаунти. Тексти новин походять зі
+Сайт відкритий усім і нічого не приймає від відвідувачів. Тексти новин походять зі
 сторонніх сайтів, тому для сторінки це дані, які треба екранувати.
 
 **External systems (in / out):**
@@ -57,9 +57,7 @@ target_surfaces: [web, worker]
 |---|---|---|
 | Читач | Person | читає сайт |
 | GitHub Actions | System (external) | мерджить лог, збирає й викладає сайт |
-| Cloudflare Workers | System (external) | віддає статичні файли |
-| Cloudflare Access | System (external) | перевіряє вхід |
-| GitHub OAuth | System (external) | підтверджує, хто входить |
+| GitHub Pages | System (external) | віддає статичні файли |
 
 **C4 Context (L1):**
 
@@ -70,11 +68,9 @@ C4Context
     System(site, "Сайт Брехунця", "статична стрічка випусків")
     System_Ext(run, "Запуск випуску", "пушить лог у свою гілку")
     System_Ext(gha, "GitHub Actions", "мердж, збірка, викладання")
-    System_Ext(access, "Cloudflare Access", "вхід через GitHub")
     Rel(run, gha, "запускає пушем", "git")
     Rel(gha, site, "викладає", "HTTPS")
-    Rel(reader, access, "входить", "HTTPS")
-    Rel(access, site, "пропускає дозволених", "HTTPS")
+    Rel(reader, site, "читає", "HTTPS")
 ```
 
 ## 4. Solution strategy
@@ -83,7 +79,7 @@ C4Context
 
 **Top strategic choices (the seeds for ADRs):**
 
-1. **Статичний сайт за Cloudflare Access.** Без сервера й власного коду входу. → [ADR 0001](./adr/0001-host-a-static-site-behind-cloudflare-access.md)
+1. **Статичний публічний сайт на GitHub Pages.** Без сервера, входу й нових секретів. → [ADR 0003](./adr/0003-publish-the-site-on-github-pages.md)
 2. **`main` оновлює workflow, а не запуск.** Він приймає лише додавання до логу. → [ADR 0002](./adr/0002-let-the-workflow-merge-issues-into-main.md)
 
 ## 5. Building block view
@@ -91,12 +87,11 @@ C4Context
 ```
 scripts/export_site.py       лог → JSON
 scripts/merge_issue.sh       гілка запуску → main, лише додавання
-scripts/deploy_site.sh       викладання, якщо адресу захищено
 .github/workflows/site.yml   порядок кроків
 site/src/pages/index.astro   сторінка з останнім випуском
 site/src/lib/feed.ts         типи контракту й розмітка новини, спільні для збірки та браузера
 site/src/lib/app.ts          розділи, фільтр, пошук, збережене
-site/public/                 іконки, маніфест, заголовки безпеки
+site/public/                 іконки, маніфест, вибір теми
 ```
 
 **C4 Container (L2):**
@@ -107,18 +102,15 @@ C4Container
     Person(reader, "Читач")
     Container_Boundary(gha, "GitHub Actions") {
         Container(merge, "log", "bash, git", "worker: переносить випуск у main")
-        Container(build, "site", "Python, Astro", "worker: JSON, збірка, викладання")
+        Container(build, "build і publish", "Python, Astro", "worker: JSON, збірка, публікація")
     }
-    Container_Boundary(cf, "Cloudflare") {
-        Container(access, "Access", "вхід через GitHub", "перевіряє кожен запит")
-        Container(files, "Workers static assets", "HTML, JSON", "web: сторінка й дані")
-    }
+    Container(files, "GitHub Pages", "HTML, JSON", "web: сторінка й дані")
     ContainerDb(log, "Лог", "Parquet у git", "main")
     Rel(merge, log, "дописує", "git push")
     Rel(build, log, "читає", "DuckDB")
-    Rel(build, files, "викладає", "wrangler")
-    Rel(reader, access, "відкриває", "HTTPS")
-    Rel(access, files, "пропускає", "HTTPS")
+    Rel(merge, build, "запускає", "workflow_dispatch")
+    Rel(build, files, "публікує", "deploy-pages")
+    Rel(reader, files, "читає", "HTTPS")
 ```
 
 ## 6. Runtime view
@@ -130,22 +122,20 @@ sequenceDiagram
     participant R as Запуск випуску
     participant L as Крок log
     participant M as main
-    participant S as Крок site
-    participant C as Cloudflare
+    participant S as Кроки build і publish
+    participant C as GitHub Pages
     R->>L: push у claude/project-thread-*
     L->>L: перевірити, що є лише додавання до логу
     alt є інші зміни
         L-->>R: помилка, main не змінено
     else лише новий випуск
         L->>M: merge і push
-        S->>M: взяти останній main
+        L->>S: запустити збірку з main
         S->>S: тести, JSON, збірка
-        S->>C: запит без входу до сторінки й даних
-        alt Access переспрямовує на вхід
-            S->>C: викласти сайт
-        else адреса відкрита
-            S->>C: викласти порожню сторінку
-            S->>S: перевіряти до хвилини, інакше помилка
+        alt Pages увімкнено
+            S->>C: опублікувати
+        else Pages вимкнено
+            S->>S: завершити з порадою
         end
     end
 ```
@@ -155,11 +145,8 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor U as Читач
-    participant A as Access
     participant W as Сайт
-    U->>A: відкрити адресу
-    A->>U: вхід через GitHub, якщо сеанс минув
-    A->>W: пропустити
+    U->>W: відкрити адресу
     W-->>U: сторінка з останнім випуском
     U->>W: архів, інший випуск або пошук
     W-->>U: JSON
@@ -179,13 +166,12 @@ sequenceDiagram
 
 | Що | Значення | Де живе |
 |---|---|---|
-| Worker | `brekhunets`, адреса `brekhunets.<акаунт>.workers.dev` | `site/wrangler.jsonc` |
-| Власний домен | необов'язковий; його DNS має бути в Cloudflare. Access захищає обидві адреси | змінна репозиторію `SITE_DOMAIN` |
-| Запуск | пуш логу в `claude/project-thread-*` або вручну; у PR лише збірка й тести | `.github/workflows/site.yml` |
-| Секрети | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | секрети репозиторію |
-| Вхід | GitHub, список дозволених адрес пошти | Cloudflare Zero Trust |
+| Адреса | `peakodev.github.io/news-digest/` або власний домен | Settings → Pages |
+| Власний домен | необов'язковий; один запис CNAME на `peakodev.github.io` | Settings → Pages і DNS |
+| Запуск | пуш логу в `claude/project-thread-*`, workflow `digest` або вручну; у PR лише збірка й тести | `.github/workflows/site.yml` |
+| Секрети | немає | |
 
-Налаштування описано в [README](../../../README.md#сайт). Без секретів сайт збирається й перевіряється, але не викладається.
+Налаштування описано в [README](../../../README.md#сайт). Без ввімкненого Pages сайт збирається й перевіряється, але не публікується.
 
 **Monitoring:** помилка workflow приходить листом від GitHub.
 
@@ -197,8 +183,8 @@ sequenceDiagram
 | Concept | Convention | Where defined |
 |---|---|---|
 | Escaping | увесь текст і адреси екрануються; посилання лише `http` і `https` | `site/src/lib/feed.ts`, `scripts/export_site.py` |
-| Content policy | лише власні скрипти, стилі й дані; індексацію заборонено | `site/public/_headers` |
-| Permissions | право писати в `main` має лише крок `log`, ключ Cloudflare лише крок викладання | `.github/workflows/site.yml` |
+| Content policy | лише власні скрипти, стилі й дані; прохання не індексувати | `site/src/pages/*.astro` |
+| Permissions | право писати в `main` має лише крок `log`, право на Pages лише крок `publish` | `.github/workflows/site.yml` |
 | Layout | одна колонка до 700 px, далі дві; нижні вкладки на телефоні, бічні на закритому Duo | `site/src/styles/site.css` |
 | Time | UTC у даних, `Europe/Kyiv` на екрані | `site/src/lib/feed.ts` |
 | Versioning | поле `version` у кожному файлі даних | [`contracts/feed.md`](./contracts/feed.md) |
@@ -207,15 +193,16 @@ sequenceDiagram
 
 | # | Title | Status | Section |
 |---|---|---|---|
-| [0001](./adr/0001-host-a-static-site-behind-cloudflare-access.md) | Host a static site behind Cloudflare Access | Accepted | §4, §7 |
+| [0001](./adr/0001-host-a-static-site-behind-cloudflare-access.md) | Host a static site behind Cloudflare Access | Superseded | |
 | [0002](./adr/0002-let-the-workflow-merge-issues-into-main.md) | Let the workflow merge issues into main | Accepted | §4, §6 |
+| [0003](./adr/0003-publish-the-site-on-github-pages.md) | Publish the site on GitHub Pages | Accepted | §4, §7 |
 
 ## 10. Quality requirements
 
-**QG-1. Приватність**
-- **When:** людина без входу відкриває сторінку або файл даних.
-- **Then:** вона потрапляє на сторінку входу.
-- **How verify:** `scripts/deploy_site.sh` перевіряє це перед кожним викладанням.
+**QG-1. Без зайвого**
+- **When:** сайт публікується.
+- **Then:** у ньому лише новини випусків: без відхилених новин, сирих записів, профілю й коду.
+- **How verify:** автотести `tests/test_export_site.py` і перегляд `site/dist`.
 
 **QG-2. Самостійність**
 - **When:** запуск пушить випуск.
@@ -231,8 +218,8 @@ sequenceDiagram
 
 | # | Risk / debt | Severity | Mitigation | Owner |
 |---|---|---|---|---|
-| R-01 | Access вимкнули між збірками: новини відкриті до наступного випуску | Medium | найбільше кілька годин; перевірка перед кожним викладанням | Nazar |
-| R-02 | Для пуша GitHub бере workflow із самої гілки. Запуск, якого ввела в оману стаття, міг би змінити workflow і дістати ключ Cloudflare або право на `main` | Medium | ключ обмежено лише Workers одного акаунта; у наступному кроці читання статей іде без права пушити | Nazar |
+| R-01 | У публічний підсумок потрапляє особисте про Читача | Medium | правило в `CLAUDE.md` не називати його й не описувати його проєктів; автоматичної перевірки немає | Nazar |
+| R-02 | Для пуша GitHub бере workflow із самої гілки. Запуск, якого ввела в оману стаття, міг би змінити workflow і дістати право на `main` | Medium | у workflow `digest` читання статей іде без права пушити | Nazar |
 | R-03 | Збережене живе в браузері: очищення даних його стирає, між пристроями воно не переходить | Low | прийнято до появи застосунку | Nazar |
 | R-04 | Інтерфейс перевірено скриптом у браузері, постійного тесту в CI немає | Low | додати, коли сайт почне змінюватися частіше | Nazar |
 
@@ -242,5 +229,4 @@ sequenceDiagram
 
 | Term | Meaning |
 |---|---|
-| Access | сервіс Cloudflare, що вимагає входу перед сайтом |
-| Worker | назва застосунку в Cloudflare; тут він лише віддає файли |
+| Pages | сервіс GitHub, що віддає статичний сайт |

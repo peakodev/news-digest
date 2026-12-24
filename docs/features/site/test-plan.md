@@ -2,7 +2,7 @@
 status: Draft
 owner: "Nazar"
 reviewers: []
-updated_at: "2026-12-23"
+updated_at: "2026-12-24"
 feature_size: "M"
 ---
 
@@ -27,8 +27,8 @@ feature_size: "M"
 | AC-03 | a category leaves only its items | e2e | перевірено вручну |
 | AC-04 | search finds a word or says nothing was found | e2e | перевірено вручну |
 | AC-05 | a saved item survives a reload | e2e | перевірено вручну |
-| AC-06 | a stranger is sent to sign in | e2e | після розгортання |
-| AC-07 | an open address gets an empty page, not news | integration | перевірено з підставними відповідями |
+| AC-06 | only issues are published | integration | експорт бере лише новини випусків, автотест; вміст складання переглянуто |
+| AC-07 | without Pages the site is built and not published | e2e | перший запуск у `main` |
 | AC-08 | an issue reaches main | integration | автотест; мердж перевірено й на справжньому лозі |
 | AC-09 | anything more than an issue is refused | integration | автотест |
 | AC-10 | failed loading asks to reload | e2e | перевірено вручну |
@@ -38,7 +38,7 @@ feature_size: "M"
 - два випуски від однієї точки → expected: обидва в `main` (автотест)
 - гілка з кодом без новин → expected: `main` не змінюється (автотест)
 - посилання з іншою схемою, ніж http → expected: його немає в JSON (автотест)
-- секретів Cloudflare немає → expected: сайт зібрано, викладання пропущено без помилки
+- сайт живе в `/news-digest/` або в корені домену → expected: усі файли знайдено (перевірено вручну)
 
 ## Test data
 
