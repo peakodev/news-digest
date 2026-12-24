@@ -31,6 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -48,7 +49,7 @@ EMBED_MODEL = os.environ.get("ND_EMBED_MODEL", "sentence-transformers/paraphrase
 
 TABLES = [
     "runs", "source_status", "raw_fetches", "items", "item_urls", "item_events",
-    "item_links", "digests", "digest_items", "deliveries", "embeddings",
+    "item_links", "digests", "digest_items", "deliveries", "item_images", "embeddings",
 ]
 
 RUBRICS = {
@@ -845,6 +846,57 @@ def delivered(con, digest_id: str) -> tuple[int, bool]:
     return int(n), done
 
 
+def page_image(url: str) -> str | None:
+    """The https picture that a page offers for link previews, the same one Telegram shows."""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; news-digest/1.0; link preview)", "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        base, head = r.geturl(), r.read(600_000).decode("utf-8", "replace")
+    found = {}
+    for tag in re.findall(r"<meta\b[^>]*>", head, re.I):
+        attrs = {k.lower(): a or b for k, a, b in re.findall(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", tag)}
+        name = (attrs.get("property") or attrs.get("name") or "").lower()
+        if attrs.get("content"):
+            found.setdefault(name, attrs["content"])
+    for name in ("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"):
+        if found.get(name):
+            image = urllib.parse.urljoin(base, html.unescape(found[name]).strip())
+            if image.startswith("http://"):   # an https site cannot show it
+                image = "https://" + image[len("http://"):]
+            if image.startswith("https://") and len(image) < 2000:
+                return image
+    return None
+
+
+def cmd_images(args) -> int:
+    """Find pictures for the newest news that were not looked at yet."""
+    con = connect()
+    rows = con.execute("""
+        SELECT c.item_id, list(u.url ORDER BY u.recorded_at DESC, u.rowid) FROM current_items c
+        JOIN item_urls u USING (item_id)
+        WHERE c.item_id NOT IN (SELECT item_id FROM item_images)
+          AND c.item_id IN (SELECT item_id FROM digest_items)
+        GROUP BY c.item_id, c.first_seen_at ORDER BY c.first_seen_at DESC LIMIT ?
+    """, [args.limit]).fetchall()
+
+    def look(row):
+        for url in row[1][:3]:
+            try:
+                if image := page_image(url):
+                    return row[0], image, url
+            except Exception:   # a page that does not answer only costs its picture
+                continue
+        return row[0], None, None
+
+    with ThreadPoolExecutor(16) as pool:
+        found = list(pool.map(look, rows))
+    t = now_utc()
+    append("item_images", [{"item_id": i, "image_url": image, "page_url": page, "recorded_at": t}
+                           for i, image, page in found], t.strftime("%Y%m%dT%H%MZ"))
+    print(f"pictures: {sum(1 for f in found if f[1])} of {len(found)} news")
+    return 0
+
+
 def cmd_send(args) -> int:
     """Send the digest. A repeated call goes on from the first message that did not arrive."""
     payload = json.loads((RUN / "telegram.json").read_text())
@@ -1053,6 +1105,9 @@ def main() -> int:
     pv.add_argument("--note", help="italic line sent before the preview")
     pv.set_defaults(fn=cmd_preview)
     sub.add_parser("embed").set_defaults(fn=cmd_embed)
+    im = sub.add_parser("images")
+    im.add_argument("--limit", type=int, default=300, help="news to look at in one call, newest first")
+    im.set_defaults(fn=cmd_images)
     s = sub.add_parser("search")
     s.add_argument("query")
     s.add_argument("-k", type=int, default=15)

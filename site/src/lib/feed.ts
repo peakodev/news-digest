@@ -10,6 +10,7 @@ export interface Item {
   title: string;
   summary: string;
   published_at: string | null;
+  image?: string | null;
   sources: Source[];
 }
 export interface IssueHead { id: string; created_at: string; highlights: string; count: number }
@@ -47,9 +48,13 @@ export function renderItem(item: Item, rubrics: Record<string, string>, issuedAt
   const links = item.sources
     .map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`)
     .join('');
+  // The picture stays on the source's site. If it does not load, app.ts takes it out.
+  const picture = item.image && item.sources[0]
+    ? `<a class="picture" href="${esc(item.sources[0].url)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true"><img src="${esc(item.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></a>\n`
+    : '';
   return `<article class="item${item.headline ? ' item-lead' : ''}" data-id="${esc(item.id)}" data-rubric="${esc(item.rubric)}">
 <p class="meta"><span class="rubric">${esc(rubrics[item.rubric] ?? item.rubric)}</span><span>${itemDate(item.published_at, issuedAt)}</span>${item.updated ? '<span>Оновлення</span>' : ''}</p>
-<h2>${rich(item.title)}</h2>
+${picture}<h2>${rich(item.title)}</h2>
 <p class="summary">${rich(item.summary)}</p>
 <p class="sources">${links}</p>
 <p class="actions"><button type="button" data-act="save" aria-pressed="false"><svg viewBox="0 0 16 18" width="16" height="18" aria-hidden="true"><path d="M2.5 1.5h11v15L8 12.6l-5.5 3.9z"/></svg><span>Зберегти</span></button><button type="button" data-act="share">Поділитися</button><a href="${esc(discussUrl(item))}" target="_blank" rel="noopener noreferrer">Обговорити</a></p>

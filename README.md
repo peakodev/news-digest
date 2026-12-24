@@ -16,7 +16,7 @@
 data/<table>/date=YYYY-MM-DD/<run_id>-N.parquet   # нічого не перезаписується
 ```
 Таблиці: `runs`, `source_status`, `raw_fetches`, `items` (версіонована), `item_urls`, `item_events`,
-`item_links`, `digests`, `digest_items`, `deliveries`, `embeddings`. Схема й view: `schema/tables.sql`.
+`item_links`, `digests`, `digest_items`, `deliveries`, `item_images`, `embeddings`. Схема й view: `schema/tables.sql`.
 
 ## Пограти з даними локально
 ```bash

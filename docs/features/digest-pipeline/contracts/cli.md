@@ -19,6 +19,7 @@ feature_size: M
 | `send` | | `deliveries`, повідомлення в Telegram | AC-01, AC-02, AC-03 |
 | `preview` | `--digest ID`, `--style messages\|cards\|list`, `--send`, `--note TEXT` | нічого; з `--send` надсилає тест | AC-13 |
 | `embed` | | `embeddings` | AC-05, AC-10 |
+| `images` (після знімка, 2026-12-24) | `--limit 300` | `item_images` | site AC-01 |
 | `search QUERY` | `-k 15`, `--no-vectors` | нічого | AC-10 |
 | `sql QUERY` | `--max-rows 50` | нічого в логу | AC-10 |
 | `export-db [PATH]` | типово `news.duckdb` | перезаписує вказаний файл | AC-10 |

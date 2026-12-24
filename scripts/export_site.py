@@ -11,6 +11,7 @@ import json
 import shutil
 import sys
 import urllib.parse
+from collections import Counter
 from pathlib import Path
 
 import nd
@@ -55,11 +56,20 @@ def sources(urls: list[str], limit: int = 3) -> list[dict]:
     return [{"name": n, "url": u} for n, u in list(out.items())[:limit]]
 
 
+def pictures(con, shared: int = 2) -> dict[str, str]:
+    """{item_id: picture}. One that more than `shared` news have is a site's logo, not a picture of the news."""
+    rows = con.execute("SELECT item_id, arg_max(image_url, recorded_at) FROM item_images "
+                       "WHERE image_url IS NOT NULL GROUP BY 1").fetchall()
+    uses = Counter(url for _, url in rows)
+    return {i: url for i, url in rows if uses[url] <= shared and url.startswith("https://")}
+
+
 def build(con) -> tuple[dict, dict[str, dict]]:
     """Return (index, {issue_id: issue}), newest issue first. Empty issues are left out."""
     urls: dict[str, list[str]] = {}
     for item_id, url in con.execute("SELECT item_id, url FROM item_urls ORDER BY recorded_at, url").fetchall():
         urls.setdefault(item_id, []).append(url)
+    images = pictures(con)
     items: dict[str, list[dict]] = {}
     for did, iid, version, rubric, headline, title, summary, published in con.execute(ITEMS_SQL).fetchall():
         items.setdefault(did, []).append({
@@ -70,6 +80,7 @@ def build(con) -> tuple[dict, dict[str, dict]]:
             "title": title,
             "summary": summary or "",
             "published_at": iso(published),
+            "image": images.get(iid),
             "sources": sources(urls.get(iid, [])),
         })
     issues, index = {}, []

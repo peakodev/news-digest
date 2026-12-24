@@ -74,6 +74,9 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: pip install -q "duckdb>=1.4"
       - run: python -m unittest discover tests
+      - name: Look for pictures that the log does not have yet
+        if: github.event_name != 'pull_request'
+        run: timeout 300 python scripts/nd.py images --limit 1500 || true
       - run: python scripts/export_site.py
       - run: npm ci
         working-directory: site

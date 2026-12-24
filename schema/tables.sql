@@ -101,6 +101,12 @@ CREATE TABLE deliveries (
     error        VARCHAR
 );
 
+CREATE TABLE item_images (     -- the picture a source page offers for link previews (og:image)
+    item_id     VARCHAR,
+    image_url   VARCHAR,       -- NULL: looked for and not found
+    page_url    VARCHAR,       -- the page that names it
+    recorded_at TIMESTAMPTZ
+);
 CREATE TABLE embeddings (
     item_id     VARCHAR,
     model       VARCHAR,
