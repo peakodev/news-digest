@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
+from similar import bm25, choose, exact_ids
 from tags import Vocabulary
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -365,19 +366,22 @@ def cmd_collect(args) -> int:
                                "title": title, "url": link, "canonical_url": cu,
                                "published_at": None, "snippet": "", "from_page": True})
 
-    # Dedup context. Each candidate gets the few most similar logged items (embeddings), so
+    # Dedup context. Each candidate gets the few most similar logged items (see similar.py), so
     # Claude does not have to read every recent summary; recent_titles is a compact fallback.
     recent = con.execute(f"""
         SELECT item_id, rubric, title_uk, title_orig, summary_uk, first_seen_at
         FROM current_items WHERE first_seen_at >= now() - INTERVAL {int(args.similar_days)} DAY
         ORDER BY first_seen_at DESC
     """).fetchall()
-    similar_ok = attach_similar(con, candidates, recent, args)
+    known_ids = logged_ids(con, args.id_days)
+    similar_ok = attach_similar(con, candidates, recent, known_ids, args)
     cutoff = started - dt.timedelta(hours=args.recent_hours)
     recent_titles = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2]}
                      for r in recent if parse_ts(r[5]) and parse_ts(r[5]) >= cutoff]
-    if not similar_ok:  # no vectors: fall back to every recent title (still no summaries)
-        recent_titles = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2]} for r in recent]
+    if not similar_ok:  # no vectors, only word matches: give more titles (still no summaries)
+        cutoff = started - dt.timedelta(days=4)
+        recent_titles = [{"item_id": r[0], "rubric": r[1], "title_uk": r[2]}
+                         for r in recent if parse_ts(r[5]) and parse_ts(r[5]) >= cutoff]
     for c in candidates:
         if c.get("snippet") and len(c["snippet"]) > args.snippet_chars:
             c["snippet"] = c["snippet"][:args.snippet_chars] + "…"
@@ -393,6 +397,7 @@ def cmd_collect(args) -> int:
     candidates.sort(key=lambda c: (c["priority"], c["published_at"] or ""))
     out = {"run_id": run_id, "since": since.isoformat(), "collected_at": started.isoformat(),
            "candidates": candidates, "page_sources": pages, "recent_titles": recent_titles,
+           "known_ids": {x: [i for i, _, _ in v] for x, v in sorted(known_ids.items())},
            "known_tags": [t["name"] for t in Vocabulary.load().tags.values()],
            "similar_by": EMBED_MODEL if similar_ok else None,
            "failed_sources": [s["source_id"] for s in status_rows if not s["ok"]]}
@@ -400,49 +405,83 @@ def cmd_collect(args) -> int:
     ok = sum(1 for s in status_rows if s["ok"])
     print(f"run {run_id}: {ok}/{len(status_rows)} feeds ok, {len(candidates)} new candidates, "
           f"{len(pages)} page sources for WebFetch, {len(recent_titles)} recent titles, "
-          f"similar items {'attached' if similar_ok else 'NOT attached (no embeddings)'}")
+          f"similar items {'attached' if similar_ok else 'by words only (no embeddings)'}")
     if out["failed_sources"]:
         print("failed:", ", ".join(out["failed_sources"]))
     return 0
 
 
-def attach_similar(con, candidates: list[dict], recent: list, args) -> bool:
-    """Give each candidate up to args.similar_k logged items whose embedding is close to it.
+def logged_ids(con, days: int) -> dict[str, list[tuple]]:
+    """arXiv and CVE numbers of recent items: {number: [(item_id, title_uk, first_seen_at)]}."""
+    out: dict[str, list[tuple]] = {}
+    for item_id, title, seen, text in con.execute(f"""
+            SELECT item_id, title_uk, first_seen_at, concat_ws(' ', title_orig, title_uk, summary_uk,
+                   (SELECT string_agg(url, ' ') FROM item_urls u WHERE u.item_id = i.item_id))
+            FROM current_items i WHERE first_seen_at >= now() - INTERVAL {int(days)} DAY
+            ORDER BY first_seen_at DESC""").fetchall():
+        for x in exact_ids(text):
+            out.setdefault(x, []).append((item_id, title, seen))
+    return out
+
+
+def attach_similar(con, candidates: list[dict], recent: list, known_ids: dict, args) -> bool:
+    """Give each candidate up to args.similar_k logged items that may be about the same event.
+    Returns False when there are no embeddings; the hints then come from words and numbers only."""
+    if not candidates:
+        return True
+    texts = [f"{c['title']}. {c.get('snippet') or ''}"[:600] for c in candidates]
+    sims = _similarities(con, texts, recent)
+    words = bm25([item_text((r[0], r[3], r[2], r[4])) for r in recent], texts)
+    # A number match can point to an item older than the similarity window.
+    docs = [(r[0], r[2], r[5]) for r in recent]
+    place = {d[0]: i for i, d in enumerate(docs)}
+    for n, c in enumerate(candidates):
+        same = {}
+        for x in exact_ids(f"{c['title']} {c.get('snippet') or ''} {c['url']}"):
+            for d in known_ids.get(x, []):
+                if d[0] not in place:
+                    place[d[0]] = len(docs)
+                    docs.append(d)
+                same.setdefault(place[d[0]], x)
+        row = None if sims is None else sims[n]
+        c["similar"] = []
+        for i in choose(row, words[n], set(same), args.similar_k, args.similar_min, args.words_min):
+            hint = {"item_id": docs[i][0], "title_uk": docs[i][1], "date": f"{parse_ts(docs[i][2]):%Y-%m-%d}"}
+            if row is not None and i < len(row):
+                hint["sim"] = round(float(row[i]), 2)
+            if i in same:
+                hint["same_id"] = same[i]
+            c["similar"].append(hint)
+    return sims is not None
+
+
+def _similarities(con, texts: list[str], recent: list):
+    """Cosine similarity of every text to every recent item, or None without fastembed.
     Vectors of logged items come from data/embeddings; missing ones are computed on the fly
-    (not stored: `embed` does that after ingest). Returns False when fastembed is unavailable."""
-    if not candidates or not recent:
-        return bool(recent) or not candidates
+    (not stored: `embed` does that after ingest)."""
+    if not recent:
+        return [[] for _ in texts]
     try:
         import numpy as np
         emb = _embedder()
-    except Exception as e:
-        print(f"similar items skipped: {type(e).__name__}: {e}", file=sys.stderr)
-        return False
-    if emb is None:
-        print("similar items skipped: fastembed is not installed", file=sys.stderr)
-        return False
-    pre = "passage: " if "e5" in EMBED_MODEL else ""
-    stored = {r[0]: r[1] for r in con.execute(
-        "SELECT item_id, vec FROM embeddings WHERE model = ?", [EMBED_MODEL]).fetchall()}
-    missing = [r for r in recent if r[0] not in stored]
-    try:
+        if emb is None:
+            print("embeddings skipped: fastembed is not installed", file=sys.stderr)
+            return None
+        pre = "passage: " if "e5" in EMBED_MODEL else ""
+        stored = {r[0]: r[1] for r in con.execute(
+            "SELECT item_id, vec FROM embeddings WHERE model = ?", [EMBED_MODEL]).fetchall()}
+        missing = [r for r in recent if r[0] not in stored]
         if missing:
             for r, v in zip(missing, emb.embed([pre + item_text((r[0], r[3], r[2], r[4])) for r in missing])):
                 stored[r[0]] = v
-        cand_vecs = list(emb.embed([pre + f"{c['title']}. {c.get('snippet') or ''}"[:600] for c in candidates]))
+        C = np.array(list(emb.embed([pre + t for t in texts])), dtype=np.float32)
     except Exception as e:
-        print(f"similar items skipped: {type(e).__name__}: {e}", file=sys.stderr)
-        return False
+        print(f"embeddings skipped: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
     R = np.array([stored[r[0]] for r in recent], dtype=np.float32)
     R /= np.linalg.norm(R, axis=1, keepdims=True) + 1e-9
-    C = np.array(cand_vecs, dtype=np.float32)
     C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
-    S = C @ R.T
-    for c, row in zip(candidates, S):
-        top = [int(i) for i in np.argsort(-row)[:args.similar_k] if row[i] >= args.similar_min]
-        c["similar"] = [{"item_id": recent[i][0], "title_uk": recent[i][2], "sim": round(float(row[i]), 2)}
-                        for i in top]
-    return True
+    return C @ R.T
 
 
 # ---------------------------------------------------------------- ingest + render
@@ -1090,9 +1129,11 @@ def main() -> int:
     c = sub.add_parser("collect")
     c.add_argument("--hours", type=int, default=24, help="look-back when there is no previous run")
     c.add_argument("--max-age-hours", type=int, default=72, help="ignore entries older than this")
-    c.add_argument("--similar-days", type=int, default=4, help="look for similar logged items this far back")
+    c.add_argument("--similar-days", type=int, default=14, help="look for similar logged items this far back")
     c.add_argument("--similar-k", type=int, default=3, help="similar logged items per candidate")
     c.add_argument("--similar-min", type=float, default=0.5, help="minimum cosine similarity to list")
+    c.add_argument("--words-min", type=float, default=15, help="minimum BM25 score to list")
+    c.add_argument("--id-days", type=int, default=60, help="look for the same arXiv/CVE number this far back")
     c.add_argument("--recent-hours", type=int, default=36, help="recent_titles window")
     c.add_argument("--snippet-chars", type=int, default=300, help="snippet length in candidates.json")
     c.set_defaults(fn=cmd_collect)
