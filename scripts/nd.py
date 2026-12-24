@@ -66,8 +66,8 @@ RUBRICS = {
 RUBRIC_ORDER = list(RUBRICS)
 
 # When issues land in Telegram (Kyiv time). The scheduled task starts ~12 min earlier
-# (cron 48 7,12,18 * * * Europe/Kyiv); keep both in sync if the schedule changes.
-DELIVERY_TIMES = [t.strip() for t in os.environ.get("ND_DELIVERY_TIMES", "08:00,13:00,19:00").split(",") if t.strip()]
+# (cron 48 7,18 * * * Europe/Kyiv); keep both in sync if the schedule changes.
+DELIVERY_TIMES = [t.strip() for t in os.environ.get("ND_DELIVERY_TIMES", "08:00,19:00").split(",") if t.strip()]
 
 UA_MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
              "серпня", "вересня", "жовтня", "листопада", "грудня"]
@@ -640,7 +640,7 @@ def next_issue(when: dt.datetime) -> dt.datetime:
     """Approximate delivery time of the next issue after one created at `when` (Kyiv).
 
     A slot counts as "next" only if it is at least an hour away, so an issue sent at 07:52
-    points to 13:00, not to its own 08:00 slot.
+    points to 19:00, not to its own 08:00 slot.
     """
     when = when.astimezone(KYIV)
     slots = sorted(dt.time.fromisoformat(t) for t in DELIVERY_TIMES)

@@ -1,7 +1,7 @@
 ---
 status: current
 mode: current
-updated_at: "2026-12-23"
+updated_at: "2026-12-24"
 reflects_commit: "2425a10"
 language: "python 3.11+"
 build_cmd: ""
@@ -29,7 +29,7 @@ frontend: ""
 C4Container
     title Current containers — news-digest
     Person(reader, "Читач / Оператор", "Назар")
-    System_Ext(sched, "Планувальник Claude Code", "запуск о 07:48, 12:48, 18:48 за Києвом")
+    System_Ext(sched, "Планувальник Claude Code", "запуск о 07:48 і 18:48 за Києвом")
     Container(editor, "Редактор", "сесія Claude Code + CLAUDE.md", "відбирає, групує, переказує")
     Container(nd, "nd.py", "Python CLI", "збір, лог, рендер, доставка, пошук")
     ContainerDb(log, "Лог", "Parquet у git + DuckDB", "11 таблиць, лише дозапис")
