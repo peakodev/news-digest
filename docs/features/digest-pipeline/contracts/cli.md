@@ -14,7 +14,7 @@ feature_size: M
 
 | Команда | Аргументи й прапорці | Що змінює | Критерії |
 |---|---|---|---|
-| `collect` | `--hours 24`, `--max-age-hours 72`, `--similar-days 4`, `--similar-k 3`, `--similar-min 0.5`, `--recent-hours 36`, `--snippet-chars 300` | `source_status`, `raw_fetches`, `runs`, `run/candidates.json` | AC-04, AC-05, AC-11, AC-12 |
+| `collect` | `--hours 24`, `--max-age-hours 72`, `--similar-days 14`, `--similar-k 3`, `--similar-min 0.5`, `--words-min 15`, `--id-days 60`, `--recent-hours 36`, `--snippet-chars 300` | `source_status`, `raw_fetches`, `runs`, `run/candidates.json` | AC-04, AC-05, AC-11, AC-12 |
 | `ingest FILE` | шлях до вибору | новини, події, випуск, архів, `run/telegram.json` | AC-06, AC-07, AC-08, AC-09 |
 | `send` | | `deliveries`, повідомлення в Telegram | AC-01, AC-02, AC-03 |
 | `preview` | `--digest ID`, `--style messages\|cards\|list`, `--send`, `--note TEXT` | нічого; з `--send` надсилає тест | AC-13 |
@@ -53,9 +53,10 @@ feature_size: M
 |---|---|
 | `run_id`, `since`, `collected_at` | запуск і вікно збору |
 | `candidates[]` | `fetch_id`, `source_id`, `source`, `rubric_hint`, `priority`, `title`, `url`, `published_at`, `snippet`, `similar[]`, `from_page` |
-| `candidates[].similar[]` | `item_id`, `title_uk`, `sim` |
+| `candidates[].similar[]` | `item_id`, `title_uk`, `date`; `sim`, коли є вектори; `same_id`, коли збігся номер arXiv або CVE |
 | `page_sources[]` | сторінки, які Редактор читає сам |
 | `recent_titles[]` | заголовки за 36 годин; за 4 дні, коли векторів немає |
+| `known_ids` | номер arXiv або CVE → `item_id` новин за 60 днів |
 | `similar_by` | модель або `null` |
 | `failed_sources[]` | недоступні джерела |
 

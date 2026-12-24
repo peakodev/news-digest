@@ -30,7 +30,7 @@ feature_size: "M"
 | AC-02 | interrupted delivery is recorded with its reason | integration | часткова доставка з причиною, команда повідомляє про збій |
 | AC-03 | delivery without channel access sends nothing | integration | нічого не надіслано, недоставлений випуск записано |
 | AC-04 | known address is not offered again | integration | адреси немає серед кандидатів |
-| AC-05 | candidate about a known event carries similar items | integration | до трьох схожих новин |
+| AC-05 | candidate about a known event carries similar items | integration | до трьох схожих новин за 14 днів |
 | AC-06 | update keeps history and is marked | integration | дві версії в лозі, позначка у випуску |
 | AC-07 | item without links is rejected | integration | новини немає в лозі, є попередження |
 | AC-08 | unknown rubric falls back to tech | integration | рубрика технологій, є попередження |
