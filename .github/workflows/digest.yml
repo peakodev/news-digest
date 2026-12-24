@@ -3,8 +3,8 @@ name: digest
 # One issue: collect -> edit (Claude) -> record -> send -> site.
 # Claude reads strangers' pages, so its job holds no Telegram token and cannot push.
 on:
-  schedule: # the issue is due at 08:00, 13:00 and 19:00; GitHub often starts late
-    - cron: "33 7,12,18 * * *"
+  schedule: # the issue is due at 08:00 and 19:00; GitHub often starts late
+    - cron: "33 7,18 * * *"
       timezone: "Europe/Kyiv"
   workflow_dispatch:
     inputs:
