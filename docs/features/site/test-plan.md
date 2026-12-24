@@ -30,6 +30,7 @@ feature_size: "M"
 | AC-13 | back returns to the same place | e2e | перевірено в браузері |
 | AC-14 | the vocabulary retags old news | integration | автотест |
 | AC-16, AC-17 | a query gives a table or an explanation | e2e | 6 готових і 8 власних запитів у браузері |
+| AC-18, AC-19 | an answer leads to the news and Back returns to it | integration, e2e | порядок id: автотест; переходи, повернення й невідома адреса: у браузері |
 | AC-15 | without DuckDB the list still appears | e2e | перевірено в браузері |
 | AC-05 | a saved item survives a reload | e2e | перевірено вручну |
 | AC-06 | only edited news are published | integration | експорт бере лише таблицю `items`, автотест; вміст складання переглянуто |

@@ -78,7 +78,7 @@ const tabs = [
           <button type="button" id="all-tags" aria-expanded="false">Усі теги</button>
         </div>
         <form id="sql-page" hidden>
-          <p>Усі новини лежать в одній таблиці <code>news</code>. Запит виконує DuckDB просто в цьому браузері, зіпсувати нічого не можна.</p>
+          <p>Усі новини лежать в одній таблиці <code>news</code>. Запит виконує DuckDB просто в цьому браузері, зіпсувати нічого не можна. Заголовок у відповіді відкриває новину, а тег показує всі новини з ним.</p>
           <div class="ready" id="sql-ready" role="group" aria-label="Готові запити">
             {QUERIES.map((q, i) => <button type="button" data-query={i}>{q.name}</button>)}
           </div>

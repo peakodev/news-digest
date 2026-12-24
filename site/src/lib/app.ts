@@ -1,16 +1,16 @@
 import {
-  categories, esc, issueDate, renderCategories, renderItem, rich,
+  categories, esc, issueDate, newsUrl, renderCategories, renderItem, rich, tagUrl,
   type Index, type Issue, type IssueHead, type Item,
 } from './feed';
 import type { Duck, Table } from './duck';
 import { QUERIES } from './queries';
-import { partsEngine, type Catalog, type Engine, type Found, type Query, type TagCount } from './news';
+import { oneNews, partsEngine, type Catalog, type Engine, type Found, type Query, type TagCount } from './news';
 
-type View = 'latest' | 'all' | 'archive' | 'saved' | 'issue' | 'sql';
+type View = 'latest' | 'all' | 'archive' | 'saved' | 'issue' | 'news' | 'sql';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TITLES: Record<View, string> = {
-  latest: 'Останні новини', issue: 'Випуск', all: 'Усі новини', archive: 'Архів', saved: 'Збережені', sql: 'SQL над новинами',
+  latest: 'Останні новини', issue: 'Випуск', news: 'Новина', all: 'Усі новини', archive: 'Архів', saved: 'Збережені', sql: 'SQL над новинами',
 };
 const PAGE = 20;
 const TAGS = 8;
@@ -178,6 +178,36 @@ function drawReport(report: Found['report']) {
 const sqlUrl = (sql: string) => `#/sql?${new URLSearchParams({ q: sql })}`;
 const ROWS = 200;
 
+type Links = { news: Map<string, string>; tags: Set<string> };
+// The last answer stays, so that Back from a news returns to the table and not to an empty page.
+let answered: { address: string; table: Table; links: Links } | undefined;
+
+const isNews = (id: unknown): id is string => typeof id === 'string' && /^n\d{8}-[0-9a-f]+$/.test(id);
+const link = (url: string, text: string) => `<a href="${esc(url)}">${esc(text)}</a>`;
+
+/** Finds the news behind the titles of an answer, so a query does not have to ask for `id`. */
+async function findLinks(db: Duck, { columns, rows }: Table): Promise<Links> {
+  const { tags } = await load<Catalog>('catalog.json');
+  const at = columns.indexOf('title');
+  const titles = at < 0 ? [] : rows.slice(0, ROWS).map((r) => r[at]).filter((t) => typeof t === 'string');
+  return { news: titles.length ? await db.byTitle([...new Set(titles)]) : new Map(), tags: new Set(tags.map(([id]) => id)) };
+}
+
+/** A title, an id and a tag lead further into the site; everything else is a plain value. */
+function linked(column: string, value: unknown, row: unknown[], columns: string[], links: Links): string {
+  if (column === 'id' && isNews(value)) return `<td>${link(newsUrl(value), value)}</td>`;
+  if (column === 'title' && typeof value === 'string') {
+    const own = row[columns.indexOf('id')];
+    const id = isNews(own) ? own : links.news.get(value);
+    if (id) return `<td>${link(newsUrl(id), value)}</td>`;
+  }
+  if (column === 'tag' || column === 'tags') {
+    const list = Array.isArray(value) ? value : [value];
+    if (list.some((t) => links.tags.has(t))) return `<td>${list.map((t) => (links.tags.has(t) ? link(tagUrl(t), t) : esc(String(t)))).join(', ')}</td>`;
+  }
+  return cell(value);
+}
+
 function cell(value: unknown): string {
   if (value === null) return '<td class="none">NULL</td>';
   if (typeof value === 'number' || typeof value === 'bigint') return `<td class="number">${value.toLocaleString('uk-UA')}</td>`;
@@ -187,9 +217,9 @@ function cell(value: unknown): string {
     : `<td>${esc(text)}</td>`;
 }
 
-function drawTable({ columns, rows, ms }: Table) {
+function drawTable({ columns, rows, ms }: Table, links: Links) {
   $('answer').innerHTML = `<table><thead><tr>${columns.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${
-    rows.slice(0, ROWS).map((r) => `<tr>${r.map(cell).join('')}</tr>`).join('')}</tbody></table>`;
+    rows.slice(0, ROWS).map((r) => `<tr>${r.map((v, i) => linked(columns[i]!, v, r, columns, links)).join('')}</tr>`).join('')}</tbody></table>`;
   status(`Рядків: ${rows.length}${rows.length > ROWS ? `, показано ${ROWS}` : ''}. Запит виконано за ${Math.round(ms)} мс у цьому браузері.`);
 }
 
@@ -214,7 +244,10 @@ async function runSql() {
       return;
     }
     const table = await db.run(sql);
-    if (token === renderToken) drawTable(table);
+    const links = await findLinks(db, table);
+    if (token !== renderToken) return;
+    answered = { address, table, links };
+    drawTable(table, links);
   } catch (e) {
     if (token !== renderToken) return;
     status('');
@@ -222,6 +255,21 @@ async function runSql() {
   } finally {
     button.disabled = false;
   }
+}
+
+async function drawNews(id: string, token: number) {
+  const catalog = await load<Catalog>('catalog.json');
+  const item = await oneNews(catalog, id, load);
+  if (token !== renderToken) return;
+  if (!item) {
+    status('Такої новини на сайті немає.');
+    return;
+  }
+  shown.clear();
+  shown.set(item.id, item);
+  $('list').innerHTML = renderItem({ ...item, headline: true, published_at: item.at }, catalog.rubrics, '')
+    + (item.issue ? `<a class="whole" href="#/issue/${esc(item.issue)}">Увесь випуск із цією новиною</a>` : '');
+  markSaved();
 }
 
 async function drawAll(token: number, pages: number) {
@@ -260,6 +308,7 @@ async function drawAll(token: number, pages: number) {
 function route(): { view: View; id: string } {
   const [, view = 'latest', id = ''] = location.hash.split('?')[0]!.split('/');
   if (view === 'issue' && /^d[\w]+$/.test(id)) return id === latestId ? { view: 'latest', id } : { view, id };
+  if (view === 'news' && isNews(id)) return { view, id };
   if (view === 'search') return { view: 'all', id }; // the address before "all news" took search over
   return { view: view === 'archive' || view === 'all' || view === 'saved' || view === 'sql' ? view : 'latest', id: latestId };
 }
@@ -286,7 +335,7 @@ async function show() {
   document.body.dataset.view = view;
   $('title').textContent = TITLES[view];
   for (const t of document.querySelectorAll<HTMLElement>('[data-tab]')) {
-    if (t.dataset.tab === (view === 'issue' ? 'archive' : view === 'sql' ? 'all' : view)) t.setAttribute('aria-current', 'page');
+    if (t.dataset.tab === (view === 'issue' ? 'archive' : view === 'sql' || view === 'news' ? 'all' : view)) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
   }
   $('search').hidden = view !== 'all';
@@ -305,7 +354,10 @@ async function show() {
   try {
     const index = await load<Index>('index.json');
     if (token !== renderToken) return;
-    if (view === 'sql') $<HTMLTextAreaElement>('sql-query').value = query().text || QUERIES[0]!.sql;
+    if (view === 'sql') {
+      $<HTMLTextAreaElement>('sql-query').value = query().text || QUERIES[0]!.sql;
+      if (answered?.address === location.hash) drawTable(answered.table, answered.links);
+    } else if (view === 'news') await drawNews(id, token);
     else if (view === 'archive') await drawArchive(index, token, back.pages);
     else if (view === 'all') {
       const { text } = query();

@@ -51,6 +51,7 @@ function discussUrl(item: Item): string {
   return `https://claude.ai/code/new?q=${encodeURIComponent(text)}`;
 }
 
+export const newsUrl = (id: string) => `#/news/${encodeURIComponent(id)}`;
 export const tagUrl = (id: string) => `#/all?tag=${encodeURIComponent(id)}`;
 /** The editor puts the most telling tags first, so the rest can stay out of the way. */
 const TAGS_SHOWN = 5;
