@@ -2,13 +2,15 @@ import {
   categories, esc, issueDate, renderCategories, renderItem, rich,
   type Index, type Issue, type IssueHead, type Item,
 } from './feed';
+import type { Duck, Table } from './duck';
+import { QUERIES } from './queries';
 import { partsEngine, type Catalog, type Engine, type Found, type Query, type TagCount } from './news';
 
-type View = 'latest' | 'all' | 'archive' | 'saved' | 'issue';
+type View = 'latest' | 'all' | 'archive' | 'saved' | 'issue' | 'sql';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TITLES: Record<View, string> = {
-  latest: 'Останні новини', issue: 'Випуск', all: 'Усі новини', archive: 'Архів', saved: 'Збережені',
+  latest: 'Останні новини', issue: 'Випуск', all: 'Усі новини', archive: 'Архів', saved: 'Збережені', sql: 'SQL над новинами',
 };
 const PAGE = 20;
 const TAGS = 8;
@@ -141,18 +143,22 @@ function drawTags(q: Query, catalog: Catalog, tags: TagCount[]) {
   $('tags').hidden = !chosen.length && !others.length;
 }
 
-let duck: Promise<Engine> | undefined;
+let duck: Promise<Duck> | undefined;
 const usesDuck = () => $<HTMLInputElement>('duck').checked;
+
+async function openDuck(): Promise<Duck> {
+  if (!duck) {
+    status('Завантажую DuckDB, близько 10 МБ. Наступного разу він візьметься з пам’яті браузера.');
+    duck = Promise.all([import('./duck'), load<Catalog>('catalog.json')]).then(([m, catalog]) => m.openDuck(catalog));
+    duck.catch(() => { duck = undefined; });
+  }
+  return duck;
+}
 
 async function engine(catalog: Catalog): Promise<Engine> {
   if (!usesDuck()) return partsEngine(catalog, load);
-  if (!duck) {
-    status('Завантажую DuckDB, близько 10 МБ. Наступного разу він візьметься з пам’яті браузера.');
-    duck = import('./duck').then((m) => m.duckEngine(catalog));
-    duck.catch(() => { duck = undefined; });
-  }
   try {
-    return await duck;
+    return (await openDuck()).engine;
   } catch (e) {
     console.error(e);
     $<HTMLInputElement>('duck').checked = false;
@@ -166,6 +172,56 @@ function drawReport(report: Found['report']) {
   if (!report) return;
   $('duck-note').textContent = `Запуск DuckDB: ${Math.round(report.startMs)} мс, три запити: ${Math.round(report.queryMs)} мс.`;
   $('sql-text').textContent = report.sql;
+  $<HTMLAnchorElement>('sql-open').href = sqlUrl(report.sql.split(';')[0]!);
+}
+
+const sqlUrl = (sql: string) => `#/sql?${new URLSearchParams({ q: sql })}`;
+const ROWS = 200;
+
+function cell(value: unknown): string {
+  if (value === null) return '<td class="none">NULL</td>';
+  if (typeof value === 'number' || typeof value === 'bigint') return `<td class="number">${value.toLocaleString('uk-UA')}</td>`;
+  const text = Array.isArray(value) ? value.join(', ') : String(value);
+  return /^https?:\/\/\S+$/.test(text)
+    ? `<td><a href="${esc(text)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a></td>`
+    : `<td>${esc(text)}</td>`;
+}
+
+function drawTable({ columns, rows, ms }: Table) {
+  $('answer').innerHTML = `<table><thead><tr>${columns.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${
+    rows.slice(0, ROWS).map((r) => `<tr>${r.map(cell).join('')}</tr>`).join('')}</tbody></table>`;
+  status(`Рядків: ${rows.length}${rows.length > ROWS ? `, показано ${ROWS}` : ''}. Запит виконано за ${Math.round(ms)} мс у цьому браузері.`);
+}
+
+/** The query stays in the address, so it can be saved or sent. Opening such a link only fills the field. */
+async function runSql() {
+  const sql = $<HTMLTextAreaElement>('sql-query').value.trim();
+  if (!sql) return;
+  history.replaceState(null, '', sqlUrl(sql));
+  address = location.hash;
+  const token = ++renderToken;
+  const button = $<HTMLButtonElement>('sql-run');
+  button.disabled = true;
+  $('answer').innerHTML = '';
+  status('Виконую запит…');
+  try {
+    let db: Duck;
+    try {
+      db = await openDuck();
+    } catch (e) {
+      console.error(e);
+      if (token === renderToken) status('DuckDB не запустився. Перевір з’єднання або спробуй інший браузер.');
+      return;
+    }
+    const table = await db.run(sql);
+    if (token === renderToken) drawTable(table);
+  } catch (e) {
+    if (token !== renderToken) return;
+    status('');
+    $('answer').innerHTML = `<pre class="wrong" role="alert">${esc(e instanceof Error ? e.message : String(e))}</pre>`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function drawAll(token: number, pages: number) {
@@ -205,7 +261,7 @@ function route(): { view: View; id: string } {
   const [, view = 'latest', id = ''] = location.hash.split('?')[0]!.split('/');
   if (view === 'issue' && /^d[\w]+$/.test(id)) return id === latestId ? { view: 'latest', id } : { view, id };
   if (view === 'search') return { view: 'all', id }; // the address before "all news" took search over
-  return { view: view === 'archive' || view === 'all' || view === 'saved' ? view : 'latest', id: latestId };
+  return { view: view === 'archive' || view === 'all' || view === 'saved' || view === 'sql' ? view : 'latest', id: latestId };
 }
 
 // Where the reader was on every address of this visit, so that Back returns to the same news.
@@ -230,12 +286,14 @@ async function show() {
   document.body.dataset.view = view;
   $('title').textContent = TITLES[view];
   for (const t of document.querySelectorAll<HTMLElement>('[data-tab]')) {
-    if (t.dataset.tab === (view === 'issue' ? 'archive' : view)) t.setAttribute('aria-current', 'page');
+    if (t.dataset.tab === (view === 'issue' ? 'archive' : view === 'sql' ? 'all' : view)) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
   }
   $('search').hidden = view !== 'all';
   $('tags').hidden = true;
   $('engine').hidden = view !== 'all';
+  $('sql-page').hidden = view !== 'sql';
+  $('answer').innerHTML = '';
   offerMore();
   $('intro').hidden = true;
   $('date').textContent = '';
@@ -247,7 +305,8 @@ async function show() {
   try {
     const index = await load<Index>('index.json');
     if (token !== renderToken) return;
-    if (view === 'archive') await drawArchive(index, token, back.pages);
+    if (view === 'sql') $<HTMLTextAreaElement>('sql-query').value = query().text || QUERIES[0]!.sql;
+    else if (view === 'archive') await drawArchive(index, token, back.pages);
     else if (view === 'all') {
       const { text } = query();
       if ($<HTMLInputElement>('q').value.trim() !== text) $<HTMLInputElement>('q').value = text;
@@ -353,6 +412,16 @@ function searchTyped() {
   redrawAll();
 }
 $('duck').addEventListener('change', redrawAll);
+$('sql-page').addEventListener('submit', (e) => { e.preventDefault(); void runSql(); });
+$('sql-query').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void runSql(); }
+});
+$('sql-ready').addEventListener('click', (e) => {
+  const n = (e.target as Element).closest<HTMLElement>('[data-query]')?.dataset.query;
+  if (n === undefined) return;
+  $<HTMLTextAreaElement>('sql-query').value = QUERIES[Number(n)]!.sql;
+  void runSql();
+});
 $('q').addEventListener('input', () => {
   clearTimeout(typing);
   typing = window.setTimeout(() => { if (route().view === 'all') searchTyped(); }, 200);

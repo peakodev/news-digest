@@ -29,9 +29,10 @@ feature_size: "M"
 | AC-12 | filters combine and both engines agree | integration, e2e | дані: автотест; 11 запитів у браузері однакові для обох способів |
 | AC-13 | back returns to the same place | e2e | перевірено в браузері |
 | AC-14 | the vocabulary retags old news | integration | автотест |
+| AC-16, AC-17 | a query gives a table or an explanation | e2e | 6 готових і 8 власних запитів у браузері |
 | AC-15 | without DuckDB the list still appears | e2e | перевірено в браузері |
 | AC-05 | a saved item survives a reload | e2e | перевірено вручну |
-| AC-06 | only issues are published | integration | експорт бере лише новини випусків, автотест; вміст складання переглянуто |
+| AC-06 | only edited news are published | integration | експорт бере лише таблицю `items`, автотест; вміст складання переглянуто |
 | AC-07 | without Pages the site is built and not published | e2e | перший запуск у `main` |
 | AC-08 | an issue reaches main | integration | автотест; мердж перевірено й на справжньому лозі |
 | AC-09 | anything more than an issue is refused | integration | автотест |

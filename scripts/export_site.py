@@ -69,23 +69,21 @@ def pictures(con, shared: int = 2) -> dict[str, str]:
     return {i: url for i, url in rows if uses[url] <= shared and url.startswith("https://")}
 
 
-def shown_tags(con) -> tuple[dict, dict[str, list[str]]]:
-    """Tags of the news that the site shows. Other news of the log must not leave even a count."""
-    rows = con.execute("SELECT item_id, title_uk, tags, entities FROM current_items "
-                       "WHERE item_id IN (SELECT item_id FROM digest_items) ORDER BY item_id").fetchall()
+def all_tags(con) -> tuple[dict, dict[str, list[str]]]:
+    rows = con.execute("SELECT item_id, title_uk, tags, entities FROM current_items ORDER BY item_id").fetchall()
     return tags.tag_news({i: (title or "", t or [], e or []) for i, title, t, e in rows}, tags.Vocabulary.load())
 
 
-def build(con) -> tuple[dict, dict[str, dict]]:
-    """Return (index, {issue_id: issue}), newest issue first. Empty issues are left out."""
+def build(con) -> tuple[dict, dict[str, dict], list[dict]]:
+    """Return (index, {issue_id: issue}, all news). Newest issue first, empty issues are left out."""
     urls: dict[str, list[str]] = {}
     for item_id, url in con.execute("SELECT item_id, url FROM item_urls ORDER BY recorded_at, url").fetchall():
         urls.setdefault(item_id, []).append(url)
     images = pictures(con)
-    names, tagged = shown_tags(con)
-    items: dict[str, list[dict]] = {}
-    for did, iid, version, rubric, headline, title, summary, published in con.execute(ITEMS_SQL).fetchall():
-        items.setdefault(did, []).append({
+    names, tagged = all_tags(con)
+
+    def news(iid, version, rubric, headline, title, summary, published) -> dict:
+        return {
             "id": iid,
             "rubric": rubric if rubric in RUBRICS else "tech",
             "headline": bool(headline),
@@ -96,7 +94,11 @@ def build(con) -> tuple[dict, dict[str, dict]]:
             "image": images.get(iid),
             "tags": [{"id": k, "name": names[k]["name"]} for k in tagged.get(iid, [])],
             "sources": sources(urls.get(iid, [])),
-        })
+        }
+
+    items: dict[str, list[dict]] = {}
+    for did, *row in con.execute(ITEMS_SQL).fetchall():
+        items.setdefault(did, []).append(news(*row))
     issues, index = {}, []
     for did, created, highlights in con.execute(
             "SELECT digest_id, created_at, highlights_uk FROM digests ORDER BY created_at DESC").fetchall():
@@ -105,22 +107,28 @@ def build(con) -> tuple[dict, dict[str, dict]]:
         head = {"id": did, "created_at": iso(created), "highlights": highlights or "", "count": len(items[did])}
         index.append(head)
         issues[did] = {"version": SCHEMA_VERSION, **head, "items": items[did]}
-    return {"version": SCHEMA_VERSION, "rubrics": RUBRICS, "issues": index}, issues
+    return {"version": SCHEMA_VERSION, "rubrics": RUBRICS, "issues": index}, issues, all_news(con, issues, news)
 
 
-def all_news(issues: dict[str, dict]) -> list[dict]:
-    """Every item once, as its newest issue shows it.
+def all_news(con, issues: dict[str, dict], news) -> list[dict]:
+    """Every item of the log once: as its newest issue shows it, or as it is if no issue took it.
 
     The place in this list is the item's address on the site. New items only go to the end, so a page
     that was opened before the latest issue still finds what it looks for.
     """
-    news: dict[str, dict] = {}
+    shown: dict[str, tuple[dict, str, str]] = {}
     for did, issue in reversed(issues.items()):
         for it in issue["items"]:
-            # Journals date articles ahead, so nothing is newer than the issue that brought it.
-            at = min(it["published_at"] or issue["created_at"], issue["created_at"])
-            news[it["id"]] = {**it, "at": at, "issue": did}  # a known key keeps its place
-    return list(news.values())
+            shown[it["id"]] = (it, did, issue["created_at"])
+    out = []
+    for *row, recorded in con.execute("""
+            SELECT c.item_id, c.version, c.rubric, false, c.title_uk, c.summary_uk, c.published_at, c.recorded_at
+            FROM current_items c JOIN (SELECT item_id, min(recorded_at) AS first FROM items GROUP BY 1) USING (item_id)
+            ORDER BY first, item_id""").fetchall():
+        it, did, told = shown.get(row[0]) or (news(*row), None, iso(recorded))
+        # Journals date articles ahead, so nothing is newer than the moment we told or learned about it.
+        out.append({**it, "at": min(it["published_at"] or told, told), "issue": did})
+    return out
 
 
 def words(text: str) -> set[str]:
@@ -142,16 +150,17 @@ def shard(word: str) -> str:
 def write_parquet(path: Path, news: list[dict]) -> None:
     """The same news as one table, for DuckDB in the browser (site/src/lib/duck.ts)."""
     con = duckdb.connect()
-    con.execute("CREATE TABLE news (place INTEGER, id VARCHAR, issue VARCHAR, shown_at VARCHAR, rubric VARCHAR, updated BOOLEAN, "
-                "title VARCHAR, summary VARCHAR, image VARCHAR, sources VARCHAR, tags VARCHAR[], tag_names VARCHAR)")
+    con.execute("CREATE TABLE news (place INTEGER, id VARCHAR, issue VARCHAR, shown_at TIMESTAMP, rubric VARCHAR, updated BOOLEAN, "
+                "title VARCHAR, summary VARCHAR, image VARCHAR, "
+                "sources STRUCT(name VARCHAR, url VARCHAR)[], tags VARCHAR[], tag_names VARCHAR)")
     con.executemany(f"INSERT INTO news VALUES ({', '.join('?' * 12)})", [
-        (n, it["id"], it["issue"], it["at"], it["rubric"], it["updated"], it["title"], it["summary"], it["image"],
-         json.dumps(it["sources"], ensure_ascii=False), [t["id"] for t in it["tags"]],
+        (n, it["id"], it["issue"], it["at"].removesuffix("Z"), it["rubric"], it["updated"], it["title"], it["summary"], it["image"],
+         it["sources"], [t["id"] for t in it["tags"]],
          " ".join(t["name"] for t in it["tags"])) for n, it in enumerate(news)])
     con.execute(f"COPY (FROM news ORDER BY shown_at DESC, place DESC) TO '{path}' (FORMAT parquet, COMPRESSION zstd)")
 
 
-def write(out: Path, index: dict, issues: dict[str, dict]) -> None:
+def write(out: Path, index: dict, issues: dict[str, dict], news: list[dict]) -> None:
     if out.exists():
         shutil.rmtree(out)
 
@@ -170,7 +179,6 @@ def write(out: Path, index: dict, issues: dict[str, dict]) -> None:
         dump(f"archive/{n}.json", heads[end - PART:end])
     dump("index.json", {**index, "issues": heads[:len(heads) - older * PART], "older": older})
 
-    news = all_news(issues)
     for n in range(0, len(news), PART):
         dump(f"news/{n // PART}.json", news[n:n + PART])
     uses = Counter(t["id"] for it in news for t in it["tags"])
@@ -179,7 +187,7 @@ def write(out: Path, index: dict, issues: dict[str, dict]) -> None:
     place = {k: n for n, k in enumerate(order)}
     rubrics = list(index["rubrics"])
     dump("catalog.json", {
-        "version": SCHEMA_VERSION, "latest": heads[0]["id"], "part": PART, "rubrics": index["rubrics"],
+        "version": SCHEMA_VERSION, "build": f"{heads[0]['id']}-{len(news)}", "part": PART, "rubrics": index["rubrics"],
         "tags": [[k, names[k]] for k in order],
         "newest": sorted(range(len(news)), key=lambda n: (news[n]["at"], n), reverse=True),
         "rubric": [rubrics.index(it["rubric"]) for it in news],
@@ -196,12 +204,12 @@ def write(out: Path, index: dict, issues: dict[str, dict]) -> None:
 
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else nd.ROOT / "site" / "public" / "data"
-    index, issues = build(nd.connect())
+    index, issues, news = build(nd.connect())
     if not issues:
         print("no issues in the log", file=sys.stderr)
         return 1
-    write(out, index, issues)
-    print(f"exported {len(issues)} issues, latest {index['issues'][0]['id']}, to {out}")
+    write(out, index, issues, news)
+    print(f"exported {len(issues)} issues and {len(news)} news, latest {index['issues'][0]['id']}, to {out}")
     return 0
 
 

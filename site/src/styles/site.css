@@ -115,6 +115,24 @@ code { font: 0.9em ui-monospace, Menlo, monospace; }
 .engine label, .engine summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
 .engine input { width: 18px; height: 18px; accent-color: var(--ac); }
 .engine pre { margin: 0; padding: 12px; overflow-x: auto; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--sf); border-radius: 6px; }
+.engine a { display: inline-flex; align-items: center; min-height: 40px; color: var(--ac); }
+#sql-page { padding: 16px 0 0; font-size: 14px; color: var(--mt); }
+.ready { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 6px 0; }
+.ready button { min-height: 40px; font-weight: 600; color: var(--ac); }
+#sql-query {
+  display: block; width: 100%; margin-top: 6px; padding: 12px; resize: vertical; font: 16px/1.5 ui-monospace, Menlo, monospace;
+  color: var(--tx); background: var(--sf); border: 1px solid var(--mt); border-radius: 8px;
+}
+#sql-run { min-height: 44px; margin-top: 12px; padding: 0 22px; font-weight: 600; color: var(--bg); background: var(--ac); border-radius: 8px; }
+#sql-run:disabled { opacity: 0.6; }
+.answer { overflow-x: auto; font-size: 14px; line-height: 1.45; }
+.answer table { border-collapse: collapse; }
+.answer th, .answer td { padding: 8px 16px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ln); }
+.answer th { font-weight: 600; color: var(--mt); white-space: nowrap; }
+.answer td { min-width: 72px; max-width: 420px; overflow-wrap: break-word; }
+.answer .number { text-align: right; font-variant-numeric: tabular-nums; }
+.answer .none { color: var(--mt); }
+.wrong { margin: 12px 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Menlo, monospace; background: var(--sf); border-radius: 6px; }
 #next { display: block; width: 100%; min-height: 48px; margin: 20px 0; font-weight: 600; color: var(--ac); background: var(--sf); border-radius: 8px; }
 #next:disabled { opacity: 0.6; }
 #fresh { display: block; width: 100%; min-height: 48px; margin-top: 14px; font-weight: 600; color: var(--ac); background: var(--sf); border-radius: 8px; }
