@@ -4,6 +4,7 @@
 Commands (run from the repo root):
   collect                 fetch RSS sources, log raw fetches, write run/candidates.json
   ingest FILE             record Claude's selection (items, skips, links) and render the digest
+  summary FILE            give an issue that is already out a new summary (highlights_uk and points)
   send                    wait for the issue on the website, deliver its summary to Telegram, log the delivery
   preview [--send]        re-render a past digest (latest by default) with the current layout
   embed                   compute embeddings for items that have none (needs fastembed)
@@ -146,6 +147,9 @@ def connect() -> duckdb.DuckDBPyConnection:
             # a column that is newer than every file stays NULL
             sel = ", ".join(r[0] for r in con.execute(f"DESCRIBE {t}").fetchall() if r[0] in logged)
             con.execute(f"INSERT INTO {t} BY NAME SELECT {sel} FROM {source}")
+    # an issue whose summary was rewritten has several rows: the last one counts
+    con.execute("""DELETE FROM digests d WHERE EXISTS (SELECT 1 FROM digests n WHERE n.digest_id = d.digest_id
+                   AND n.recorded_at > coalesce(d.recorded_at, d.created_at))""")
     return con
 
 
@@ -605,6 +609,33 @@ def cmd_ingest(args) -> int:
     print(f"ingested {len(items)} items ({sum(1 for e in events if e['event']=='updated')} updates), "
           f"{len(sel.get('skipped', []))} skipped; digest {md_path.relative_to(ROOT)} "
           f"with {len(digest_items)} items in {len(tg)} Telegram message(s)")
+    for e in errors:
+        print("WARN:", e)
+    return 0
+
+
+def cmd_summary(args) -> int:
+    """Append a new summary for an issue that is already out. Its news stay as they were; nothing is sent."""
+    sel = json.loads(Path(args.file).read_text())
+    points, errors = summary_points(sel)
+    con = connect()
+    digest_id, created, highlights, _, items = load_digest(con, args.digest)
+    if not points:
+        print("ERROR: no summary points, nothing recorded")
+        return 1
+    by_url = {canonical_url(u): item_id for item_id, _, _, it, _ in items for u in it["urls"]}
+    for p in points:
+        url = p.pop("url")
+        p["item_id"] = by_url.get(canonical_url(url)) if url else None
+        if not p["item_id"]:
+            errors.append(f"point «{p['title']}»: no news of {digest_id} with url {url!r}, shown without a link")
+    t = now_utc()
+    run_id, md_path, count = con.execute(
+        "SELECT run_id, md_path, item_count FROM digests WHERE digest_id = ?", [digest_id]).fetchall()[0]
+    append("digests", [{"digest_id": digest_id, "run_id": run_id, "created_at": created,
+                        "highlights_uk": sel.get("highlights_uk") or highlights, "md_path": md_path,
+                        "item_count": count, "points": points, "recorded_at": t}], t.strftime("%Y%m%dT%H%MZ"))
+    print(f"new summary for {digest_id}: {len(points)} points")
     for e in errors:
         print("WARN:", e)
     return 0
@@ -1230,6 +1261,10 @@ def main() -> int:
     i = sub.add_parser("ingest")
     i.add_argument("file")
     i.set_defaults(fn=cmd_ingest)
+    su = sub.add_parser("summary")
+    su.add_argument("file", help="JSON with highlights_uk and points, as in run/selection.json")
+    su.add_argument("--digest", help="digest_id, default: latest")
+    su.set_defaults(fn=cmd_summary)
     sn = sub.add_parser("send")
     sn.add_argument("--wait", type=int, default=480, help="seconds to wait until the website shows the issue")
     sn.set_defaults(fn=cmd_send)

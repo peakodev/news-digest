@@ -70,6 +70,20 @@ class Ingest(unittest.TestCase):
         self.assertEqual([(p["rubric"], p["item_id"]) for p in points], [("security", item), ("tech", None)])
         self.assertIn("- **Вада.** Оновіться.", next(self.root.glob("digests/**/*.md")).read_text())
 
+    def test_an_issue_that_is_out_gets_a_new_summary(self):
+        point = {"rubric": "security", "title_uk": "Вада", "text_uk": "Оновіться.", "url": "https://x.test/1"}
+        self.ingest([point])
+        before = nd.load_digest(nd.connect(), None)
+        file = self.root / "summary.json"
+        file.write_text(json.dumps({"highlights_uk": "Новий вступ", "points": [{**point, "title_uk": "Нове"}]}))
+        with mock.patch.object(nd, "now_utc", lambda: before[1] + dt.timedelta(hours=1)):
+            self.assertEqual(nd.cmd_summary(argparse.Namespace(file=str(file), digest=None)), 0)
+        con = nd.connect()
+        self.assertEqual(len(con.execute("SELECT 1 FROM digests").fetchall()), 1)
+        after = nd.load_digest(con, None)
+        self.assertEqual((after[1], after[2], after[4]), (before[1], "Новий вступ", before[4]))
+        self.assertEqual([(p["title"], p["item_id"]) for p in after[3]], [("Нове", after[4][0][0])])
+
     def test_without_points_nothing_is_recorded(self):
         self.assertEqual(self.ingest([]), 1)
         self.assertFalse((self.root / "data").exists())
