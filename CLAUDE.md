@@ -108,5 +108,6 @@
 - `python scripts/nd.py show n20261209-906344`: усе про одну новину (для обговорень).
 - `python scripts/nd.py sql "SELECT rubric, count(*) FROM current_items GROUP BY 1"`: довільний SQL.
 - `python scripts/nd.py preview [--digest ID] [--style summary|messages|cards|list] [--send]`: перерендерити минулий випуск поточним Telegram-макетом (з `--send` надсилає тест, у `deliveries` не логується).
+- `python scripts/nd.py summary FILE [--digest ID]`: дописати нове summary (`highlights_uk`, `points`) до вже виданого випуску; у Telegram нічого не йде.
 - `python scripts/nd.py export-db news.duckdb`: локальна база для DuckDB CLI / `duckdb -ui`.
 - Таблиці й view описані в `schema/tables.sql` (найзручніші `current_items` і `item_overview`).

@@ -16,6 +16,7 @@ feature_size: M
 |---|---|---|---|
 | `collect` | `--hours 24`, `--max-age-hours 72`, `--similar-days 14`, `--similar-k 3`, `--similar-min 0.5`, `--words-min 15`, `--id-days 60`, `--recent-hours 36`, `--snippet-chars 300` | `source_status`, `raw_fetches`, `runs`, `run/candidates.json` | AC-04, AC-05, AC-11, AC-12 |
 | `ingest FILE` | шлях до вибору | новини, події, випуск, архів, `run/telegram.json` | AC-06, AC-07, AC-08, AC-09 |
+| `summary FILE` | `highlights_uk` і `points`, як у виборі; `--digest ID`, типово останній | новий рядок `digests`, який замінює попередній; архів і Telegram не змінюються | AC-01 |
 | `send` | `--wait 480`: скільки секунд чекати випуск на сайті | `deliveries`, повідомлення в Telegram | AC-01, AC-02, AC-03 |
 | `preview` | `--digest ID`, `--style summary\|messages\|cards\|list`, `--send`, `--note TEXT` | нічого; з `--send` надсилає тест | AC-13 |
 | `embed` | | `embeddings` | AC-05, AC-10 |
