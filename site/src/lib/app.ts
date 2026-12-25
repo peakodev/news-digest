@@ -1,5 +1,5 @@
 import {
-  categories, esc, issueDate, newsUrl, renderCategories, renderItem, rich, tagUrl,
+  categories, esc, issueDate, newsUrl, renderCategories, renderItem, renderSummary, rich, tagUrl,
   type Index, type Issue, type IssueHead, type Item,
 } from './feed';
 import type { Duck, Table } from './duck';
@@ -70,6 +70,8 @@ function filter(category: string) {
   for (const el of document.querySelectorAll<HTMLElement>('.item')) {
     el.hidden = category !== 'all' && el.dataset.rubric !== category;
   }
+  // The summary is about the whole issue; a chosen category starts with its news.
+  $('intro').hidden = category !== 'all' || !$('summary').innerHTML;
 }
 
 function draw(items: Item[], rubrics: Record<string, string>, issuedAt = '') {
@@ -82,8 +84,8 @@ function draw(items: Item[], rubrics: Record<string, string>, issuedAt = '') {
 
 function drawIssue(issue: Issue, rubrics: Record<string, string>) {
   $('date').textContent = issueDate(issue.created_at);
-  $('highlights').innerHTML = rich(issue.highlights);
-  $('intro').hidden = !issue.highlights;
+  $('summary').innerHTML = renderSummary(issue, rubrics);
+  $('intro').hidden = !$('summary').innerHTML;
   draw(issue.items, rubrics, issue.created_at);
 }
 
@@ -345,11 +347,11 @@ async function show() {
   $('answer').innerHTML = '';
   offerMore();
   $('intro').hidden = true;
+  $('summary').innerHTML = '';
   $('date').textContent = '';
   $('cats').innerHTML = '';
   $('list').innerHTML = '';
   status('');
-  expand(false);
   scrollTo(0, 0);
   try {
     const index = await load<Index>('index.json');
@@ -377,12 +379,6 @@ async function show() {
   } catch {
     if (token === renderToken) status(OFFLINE);
   }
-}
-
-function expand(open: boolean) {
-  $('intro').classList.toggle('open', open);
-  $('more').setAttribute('aria-expanded', String(open));
-  $('more').textContent = open ? 'Згорнути' : 'Головне за випуск повністю';
 }
 
 // ---------------------------------------------------------------- actions
@@ -434,7 +430,6 @@ $('cats').addEventListener('click', (e) => {
   const top = $('feed').getBoundingClientRect().top + scrollY - $('cats').offsetHeight;
   if (scrollY > top) scrollTo(0, Math.max(0, top));
 });
-$('more').addEventListener('click', () => expand(!$('intro').classList.contains('open')));
 $('theme').addEventListener('click', () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;

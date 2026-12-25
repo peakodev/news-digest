@@ -26,7 +26,7 @@ feature_size: "M"
 
 | AC (spec.md §5) | Test name (intent-based) | Level | Expected outcome |
 |---|---|---|---|
-| AC-01 | full issue is delivered and logged | e2e | вступ, окрема новина на повідомлення, завершення; доставку записано |
+| AC-01 | full issue is delivered and logged | e2e | summary з пунктами й посилання на сайт, доставку записано; вигляд, поділ довгого summary й очікування сайту: автотест |
 | AC-02 | interrupted delivery is recorded with its reason | integration | часткова доставка з причиною, команда повідомляє про збій |
 | AC-03 | delivery without channel access sends nothing | integration | нічого не надіслано, недоставлений випуск записано |
 | AC-04 | known address is not offered again | integration | адреси немає серед кандидатів |

@@ -4,7 +4,7 @@
 Commands (run from the repo root):
   collect                 fetch RSS sources, log raw fetches, write run/candidates.json
   ingest FILE             record Claude's selection (items, skips, links) and render the digest
-  send                    deliver run/telegram.json to Telegram, log the delivery
+  send                    wait for the issue on the website, deliver its summary to Telegram, log the delivery
   preview [--send]        re-render a past digest (latest by default) with the current layout
   embed                   compute embeddings for items that have none (needs fastembed)
   search QUERY            hybrid search: BM25 full-text (+ vectors when embeddings exist)
@@ -141,12 +141,11 @@ def connect() -> duckdb.DuckDBPyConnection:
         files = list((DATA / t).glob("**/*.parquet"))
         if files:
             pattern = str(DATA / t / "**" / "*.parquet")
-            cols = [r[0] for r in con.execute(f"DESCRIBE {t}").fetchall()]
-            sel = ", ".join(cols)
-            con.execute(
-                f"INSERT INTO {t} BY NAME SELECT {sel} FROM read_parquet('{pattern}', "
-                f"union_by_name = true, hive_partitioning = false)"
-            )
+            source = f"read_parquet('{pattern}', union_by_name = true, hive_partitioning = false)"
+            logged = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
+            # a column that is newer than every file stays NULL
+            sel = ", ".join(r[0] for r in con.execute(f"DESCRIBE {t}").fetchall() if r[0] in logged)
+            con.execute(f"INSERT INTO {t} BY NAME SELECT {sel} FROM {source}")
     return con
 
 
@@ -490,8 +489,28 @@ def new_item_id(first_url: str, when: dt.datetime) -> str:
     return f"n{when:%Y%m%d}-{short_hash(canonical_url(first_url), 6)}"
 
 
+def summary_points(sel: dict) -> tuple[list[dict], list[str]]:
+    """The points of the summary that can be shown, and what is wrong with the rest."""
+    points, errors = [], []
+    for n, p in enumerate(sel.get("points") or [], 1):
+        title, text = (p.get("title_uk") or "").strip(), (p.get("text_uk") or "").strip()
+        if not title or not text:
+            errors.append(f"point #{n} has no title or text, left out")
+            continue
+        rubric = p.get("rubric")
+        if rubric not in RUBRICS or rubric == "headline":
+            errors.append(f"point #{n}: unknown rubric {rubric!r}, using 'tech'")
+            rubric = "tech"
+        points.append({"rubric": rubric, "title": title, "text": text, "url": p.get("url")})
+    return points, errors
+
+
 def cmd_ingest(args) -> int:
     sel = json.loads(Path(args.file).read_text())
+    points, errors = summary_points(sel)
+    if not points:   # before anything is written: the log cannot be corrected later
+        print("ERROR: no summary points in the selection, nothing recorded. Add `points` (see CLAUDE.md) and repeat.")
+        return 1
     cand_file = RUN / "candidates.json"
     run_id = sel.get("run_id") or (json.loads(cand_file.read_text())["run_id"] if cand_file.exists()
                                    else now_utc().strftime("%Y%m%dT%H%MZ"))
@@ -503,7 +522,6 @@ def cmd_ingest(args) -> int:
         "SELECT canonical_url, fetch_id FROM raw_fetches").fetchall()}
 
     items, urls, events, links, raw_extra, digest_items = [], [], [], [], [], []
-    errors = []
     for pos, it in enumerate(sel.get("items", [])):
         if not it.get("urls"):
             errors.append(f"item #{pos} has no urls")
@@ -564,14 +582,20 @@ def cmd_ingest(args) -> int:
     # ---- digest
     digest_id = f"d{run_id}"
     when_kyiv = t.astimezone(KYIV)
-    md, tg = render(digest_items, sel.get("highlights_uk", ""), when_kyiv, digest_id)
+    by_url = {u["canonical_url"]: u["item_id"] for u in urls}
+    for n, p in enumerate(points, 1):
+        url = p.pop("url")
+        p["item_id"] = by_url.get(canonical_url(url)) if url else None
+        if not p["item_id"]:
+            errors.append(f"point «{p['title']}»: no item with url {url!r}, shown without a link")
+    md, tg = render(digest_items, sel.get("highlights_uk", ""), when_kyiv, digest_id, points=points)
     md_path = DIGESTS / f"{when_kyiv:%Y}" / f"{when_kyiv:%m}" / f"{when_kyiv:%d-%H%M}.md"
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text(md)
     append("digests", [{"digest_id": digest_id, "run_id": run_id, "created_at": t,
                         "highlights_uk": sel.get("highlights_uk", ""),
                         "md_path": str(md_path.relative_to(ROOT)),
-                        "item_count": len(digest_items)}], run_id)
+                        "item_count": len(digest_items), "points": points}], run_id)
     append("digest_items", [{"digest_id": digest_id, "item_id": d[0], "position": i,
                              "rubric": "headline" if d[2] else d[1]}
                             for i, d in enumerate(digest_items)], run_id)
@@ -592,8 +616,9 @@ def _host(u: str) -> str:
 
 
 TG_LIMIT = 3900          # Telegram allows 4096 chars after entity parsing; keep a margin
-TG_STYLE = os.environ.get("ND_TG_STYLE", "messages")   # messages | cards | list
-TG_STYLES = ["messages", "cards", "list"]
+TG_STYLE = os.environ.get("ND_TG_STYLE", "summary")
+TG_STYLES = ["summary", "messages", "cards", "list"]
+SITE_URL = os.environ.get("ND_SITE_URL", "https://peakodev.github.io/news-digest/").rstrip("/") + "/"
 
 
 # "Discuss" buttons under each item (messages style). The prompt carries the news itself
@@ -695,18 +720,59 @@ def next_issue(when: dt.datetime) -> dt.datetime:
     raise ValueError("DELIVERY_TIMES is empty")
 
 
-def next_issue_line(when: dt.datetime) -> str:
+def next_issue_day(when: dt.datetime) -> str:
     nxt = next_issue(when)
     delta = (nxt.date() - when.astimezone(KYIV).date()).days
     day = {0: "сьогодні", 1: "завтра"}.get(delta, f"{nxt.day} {UA_MONTHS[nxt.month-1]}")
-    return f"⏰ Чекайте з нетерпінням: наступний випуск {day} близько {nxt:%H:%M} (за Києвом)."
+    return f"{day} близько {nxt:%H:%M}"
 
 
-def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, style: str | None = None):
-    """Return (markdown archive, list of Telegram HTML messages).
+def next_issue_line(when: dt.datetime) -> str:
+    return f"⏰ Чекайте з нетерпінням: наступний випуск {next_issue_day(when)} (за Києвом)."
 
-    Telegram layout: a cover message (title, counts, highlights), then one message per rubric,
-    each item a separate block with a numbered bold title, 2-3 sentences and source links.
+
+def by_rubric(points: list[dict]) -> dict[str, list[dict]]:
+    """Points under their rubrics. The rubric of the first, most important point goes first."""
+    groups: dict[str, list[dict]] = {}
+    for p in points:
+        groups.setdefault(p["rubric"], []).append(p)
+    return groups
+
+
+def news_count(n: int) -> str:
+    one, few = n % 10 == 1 and n % 100 != 11, n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    return f"{n} {'новина' if one else 'новини' if few else 'новин'}"
+
+
+def summary_messages(points: list[dict], highlights: str, when: dt.datetime, digest_id: str, n_total: int) -> list:
+    """The summary of the issue and a link to all its news: one message, more only if it does not fit."""
+    part = "ранок" if when.hour < 12 else "день" if when.hour < 17 else "вечір"
+    blocks = [f"📻 <b>Брехунець · {when.day} {UA_MONTHS[when.month-1]}, {part}</b>"]
+    if highlights:
+        blocks.append(html.escape(highlights))
+    for rubric, group in by_rubric(points).items():
+        for i, p in enumerate(group):
+            head = f"<b>{html.escape(RUBRICS[rubric])}</b>\n" if i == 0 else ""
+            blocks.append(f"{head}• <b>{html.escape(p['title'].rstrip('.'))}.</b> {html.escape(p['text'])}")
+    link = f"{SITE_URL}#/issue/{digest_id}"
+    blocks.append(f'🌐 <a href="{html.escape(link)}">Увесь випуск на сайті: {news_count(n_total)}</a>\n'
+                  f"<i>Наступний випуск {next_issue_day(when)}</i>")
+    messages = [blocks[0]]
+    for block in blocks[1:]:
+        if _tg_len(messages[-1]) + _tg_len(block) + 2 > TG_LIMIT:
+            messages.append(block)
+        else:
+            messages[-1] += "\n\n" + block
+    button = {"inline_keyboard": [[{"text": "Відкрити випуск на сайті", "url": link}]]}
+    return [*messages[:-1], {"text": messages[-1], "buttons": button}]
+
+
+def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, style: str | None = None,
+           points: list[dict] | None = None):
+    """Return (markdown archive, list of Telegram messages).
+
+    The default Telegram style is `summary`: the points and a link to the website. The other styles
+    send every item: `messages` one by one, `cards` and `list` packed into a few messages.
     """
     style = style or TG_STYLE
     head = f"Брехунець · {when.day} {UA_MONTHS[when.month-1]}, {when:%H:%M}"
@@ -721,6 +787,8 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     md = [f"# {head}", ""]
     if highlights:
         md += [highlights, ""]
+    if points:
+        md += [*(f"- **{p['title'].rstrip('.')}.** {p['text']}" for p in points), ""]
     for key in RUBRIC_ORDER:
         if not groups[key]:
             continue
@@ -734,6 +802,8 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
     md.append(f"_Новин у випуску: {n_total} · {digest_id}_")
 
     # ---- Telegram
+    if style == "summary":
+        return "\n".join(md) + "\n", summary_messages(points or [], highlights, when, digest_id, n_total)
     counts = " · ".join(f"{RUBRICS[k].split(' ', 1)[0]} {len(groups[k])}"
                         for k in RUBRIC_ORDER if groups[k])
     cover = f"📻 <b>{html.escape(head)}</b>\n<i>{n_total} новин</i>  {counts}"
@@ -788,7 +858,7 @@ def render(digest_items, highlights: str, when: dt.datetime, digest_id: str, sty
 
 def load_digest(con, digest_id: str | None):
     """Rebuild render() input for a past digest from the log (latest digest by default)."""
-    d = con.sql("SELECT digest_id, created_at, highlights_uk FROM digests "
+    d = con.sql("SELECT digest_id, created_at, highlights_uk, points FROM digests "
                 + ("WHERE digest_id = ? " if digest_id else "")
                 + "ORDER BY created_at DESC LIMIT 1", params=[digest_id] if digest_id else None).fetchall()
     if not d:
@@ -809,16 +879,16 @@ def load_digest(con, digest_id: str | None):
         items.append((item_id, rubric, headline,
                       {"title_uk": t, "summary_uk": s, "importance": imp, "urls": uniq},
                       "updated" if ver > 1 else "created"))
-    return d[0], d[1], d[2], items
+    return d[0], d[1], d[2], d[3] or [], items
 
 
 def cmd_preview(args) -> int:
     """Render a past digest with the current layout; optionally send it (not logged as a delivery)."""
     con = connect()
-    digest_id, created, highlights, items = load_digest(con, args.digest)
-    _, msgs = render(items, highlights or "", created.astimezone(KYIV), digest_id, style=args.style)
+    digest_id, created, highlights, points, items = load_digest(con, args.digest)
+    _, msgs = render(items, highlights or "", created.astimezone(KYIV), digest_id, style=args.style, points=points)
     if not args.send:
-        print("\n\n=====\n\n".join(m if isinstance(m, str) else f"{m['text']}\n[preview: {m['preview_url']} {'large' if m['large'] else 'small'}]" + (f"\n[buttons: {', '.join(b['text'] for b in m['buttons']['inline_keyboard'][0])}]" if m.get('buttons') else '') for m in msgs))
+        print("\n\n=====\n\n".join(m if isinstance(m, str) else m["text"] + (f"\n[preview: {m['preview_url']} {'large' if m['large'] else 'small'}]" if m.get("preview_url") else "") + (f"\n[buttons: {', '.join(b['text'] for b in m['buttons']['inline_keyboard'][0])}]" if m.get('buttons') else '') for m in msgs))
         return 0
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
@@ -938,6 +1008,23 @@ def cmd_images(args) -> int:
     return 0
 
 
+def wait_for_site(digest_id: str, seconds: int) -> bool:
+    """Wait until the website shows the issue, because the message leads there."""
+    end = time.monotonic() + seconds
+    while True:
+        try:   # the changing address keeps caches from answering with an old "not found"
+            req = urllib.request.Request(f"{SITE_URL}data/issues/{digest_id}.json?t={time.time_ns()}",
+                                         headers={"User-Agent": "news-digest/1.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                if r.status == 200:
+                    return True
+        except OSError:   # not there yet, or no network
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(min(15, max(1, end - time.monotonic())))
+
+
 def cmd_send(args) -> int:
     """Send the digest. A repeated call goes on from the first message that did not arrive."""
     payload = json.loads((RUN / "telegram.json").read_text())
@@ -955,6 +1042,9 @@ def cmd_send(args) -> int:
     if done or before >= total:
         print(f"already sent: {before}/{total} message(s)")
         return 0
+    if not before and not wait_for_site(payload["digest_id"], args.wait):
+        print(f"WARN: the website does not show {payload['digest_id']} yet, sending anyway")
+    t = now_utc()   # the wait can take minutes
     ids, err = tg_send_all(token, chat, payload["messages"][before:], silent=before > 0)
     append("deliveries", [{"digest_id": payload["digest_id"], "channel": "telegram", "sent_at": t,
                            "ok": err is None, "message_ids": ids, "error": err}], payload["run_id"])
@@ -1140,7 +1230,9 @@ def main() -> int:
     i = sub.add_parser("ingest")
     i.add_argument("file")
     i.set_defaults(fn=cmd_ingest)
-    sub.add_parser("send").set_defaults(fn=cmd_send)
+    sn = sub.add_parser("send")
+    sn.add_argument("--wait", type=int, default=480, help="seconds to wait until the website shows the issue")
+    sn.set_defaults(fn=cmd_send)
     pv = sub.add_parser("preview")
     pv.add_argument("--digest", help="digest_id, default: latest")
     pv.add_argument("--style", choices=TG_STYLES, default=None)

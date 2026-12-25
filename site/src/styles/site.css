@@ -39,13 +39,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .title { padding: 8px 0; }
 h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; }
 #date { font-size: 14px; color: var(--mt); }
-.intro { padding-top: 6px; border-top: 1px solid var(--ln); }
-#highlights {
-  font: 500 17px/1.5 var(--serif); color: var(--mt); padding-top: 8px;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-}
-.intro.open #highlights { display: block; }
-#more { min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ac); }
+.intro { margin-top: 20px; padding: 18px 20px 20px; background: var(--sf); border-radius: 10px; }
+.intro h2 { font: 600 21px/1.28 var(--serif); letter-spacing: -0.005em; }
+.intro .lead { margin-top: 8px; font: 500 17px/1.5 var(--serif); }
+.intro h3 { margin: 18px 0 0; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ac); }
+.intro ul { margin: 4px 0 0; padding-left: 18px; }
+.intro li { margin-top: 8px; font-size: 16px; line-height: 1.5; overflow-wrap: break-word; }
+.intro li::marker { color: var(--mt); }
+.intro b { font-weight: 600; }
+.intro b a { text-decoration-color: var(--mt); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .cats {
   position: sticky; top: 0; z-index: 2; display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none;
   margin: 0 calc(-1 * var(--side)); padding: env(safe-area-inset-top) var(--side) 0; background: var(--bg); border-bottom: 1px solid var(--ln);
@@ -172,14 +174,7 @@ code { font: 0.9em ui-monospace, Menlo, monospace; }
   .tabs a { min-height: 44px; font-size: 15px; border-bottom: 2px solid transparent; }
   .tabs a[aria-current] { border-color: var(--ac); }
   .title { padding: 20px 0 6px; }
-  .intro { border-top: 0; padding-top: 0; }
-  #highlights { display: block; color: var(--tx); font-size: 18px; line-height: 1.55; }
-  #more { display: none; }
-}
-/* On a low screen a long summary would push the categories out of sight. */
-@media (min-width: 700px) and (max-height: 1000px) {
-  #highlights { display: -webkit-box; -webkit-line-clamp: 5; }
-  #more { display: inline-block; }
+  .intro { padding: 22px 26px 24px; }
 }
 @media (min-width: 700px) and (max-width: 1099px) and (min-height: 800px) { .shell { --pane: 336px; } main { padding-inline: 40px; } }
 @media (min-width: 1100px) {

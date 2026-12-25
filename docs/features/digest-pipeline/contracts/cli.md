@@ -16,8 +16,8 @@ feature_size: M
 |---|---|---|---|
 | `collect` | `--hours 24`, `--max-age-hours 72`, `--similar-days 14`, `--similar-k 3`, `--similar-min 0.5`, `--words-min 15`, `--id-days 60`, `--recent-hours 36`, `--snippet-chars 300` | `source_status`, `raw_fetches`, `runs`, `run/candidates.json` | AC-04, AC-05, AC-11, AC-12 |
 | `ingest FILE` | шлях до вибору | новини, події, випуск, архів, `run/telegram.json` | AC-06, AC-07, AC-08, AC-09 |
-| `send` | | `deliveries`, повідомлення в Telegram | AC-01, AC-02, AC-03 |
-| `preview` | `--digest ID`, `--style messages\|cards\|list`, `--send`, `--note TEXT` | нічого; з `--send` надсилає тест | AC-13 |
+| `send` | `--wait 480`: скільки секунд чекати випуск на сайті | `deliveries`, повідомлення в Telegram | AC-01, AC-02, AC-03 |
+| `preview` | `--digest ID`, `--style summary\|messages\|cards\|list`, `--send`, `--note TEXT` | нічого; з `--send` надсилає тест | AC-13 |
 | `embed` | | `embeddings` | AC-05, AC-10 |
 | `images` (після знімка, 2026-12-24) | `--limit 300` | `item_images` | site AC-01 |
 | `search QUERY` | `-k 15`, `--no-vectors` | нічого | AC-10 |
@@ -30,7 +30,7 @@ feature_size: M
 | Код | Значення | Де |
 |---|---|---|
 | 0 | виконано; для `collect` також коли частина джерел недоступна, для `ingest` також коли є `WARN` | усі |
-| 1 | не доставлено все, або необроблена помилка Python | `send`, `preview --send`, усі |
+| 1 | не доставлено все; для `ingest` у виборі немає `points`, нічого не записано; або необроблена помилка Python | `send`, `preview --send`, усі |
 | 2 | неправильні аргументи | усі |
 | 3 | не налаштовано: немає змінних Telegram або `fastembed` | `send`, `preview --send`, `embed` |
 
@@ -43,7 +43,8 @@ feature_size: M
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | немає | доставка; значення ніколи не друкувати |
 | `ND_SOURCES` | `config/sources.toml` | інший список джерел |
 | `ND_EMBED_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | модель векторів |
-| `ND_TG_STYLE` | `messages` | вигляд випуску |
+| `ND_TG_STYLE` | `summary` | вигляд випуску |
+| `ND_SITE_URL` | `https://peakodev.github.io/news-digest/` | куди веде summary і де `send` чекає випуск |
 
 ## Files
 
@@ -74,6 +75,8 @@ feature_size: M
 | `headline` | ні | `false` |
 | `title_uk`, `summary_uk` | за runbook | порожній рядок без попередження |
 | інші | ні | порожнє значення |
+
+`points[]`, обов'язкові: `rubric`, `title_uk`, `text_uk` і `url` новини з `items`. Пункт без заголовка чи тексту пропущено, з невідомим `url` показано без посилання; обидва з `WARN`.
 
 `skipped[]`: `url`, `reason` і, для дубля, `duplicate_of`.
 

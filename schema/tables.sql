@@ -82,7 +82,8 @@ CREATE TABLE digests (
     created_at    TIMESTAMPTZ,
     highlights_uk VARCHAR,
     md_path       VARCHAR,
-    item_count    INTEGER
+    item_count    INTEGER,
+    points        STRUCT(rubric VARCHAR, title VARCHAR, text VARCHAR, item_id VARCHAR)[]  -- the summary; NULL before 2026-12-25
 );
 
 CREATE TABLE digest_items (

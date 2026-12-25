@@ -35,7 +35,11 @@ feature_size: "M"
 
 ## `issues/<id>.json`
 
-`version`, далі ті самі поля випуску, що в `index.json`, і `items[]` у порядку випуску:
+`version`, далі ті самі поля випуску, що в `index.json`, `points[]` і `items[]` у порядку випуску.
+
+`points[]` це summary від найважливішого: `rubric`, `title`, `text` і `news` (`id` новини або `null`). У випусках до 2026-12-25 порожній.
+
+Новини, `items[]`:
 
 | Поле | Тип | Зміст |
 |---|---|---|

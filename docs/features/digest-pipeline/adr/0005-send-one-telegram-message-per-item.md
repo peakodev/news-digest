@@ -1,5 +1,5 @@
 ---
-status: Accepted
+status: Superseded
 owner: "Nazar"
 reviewers: []
 updated_at: "2026-12-23"
@@ -9,7 +9,7 @@ ticket: ""
 
 # 0005 — Send one Telegram message per item
 
-- **Status:** Accepted
+- **Status:** Superseded by [0008](./0008-send-only-the-summary-to-telegram.md)
 - **Date:** 2026-12-09 (рішення); записано заднім числом 2026-12-23
 - **Deciders:** Nazar, Claude
 

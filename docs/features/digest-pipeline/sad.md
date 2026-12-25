@@ -255,6 +255,9 @@ sequenceDiagram
     C->>D: зафіксувати запуск одним комітом
 ```
 
+З 2026-12-25 спершу йдуть вектори, картинки й коміт випуску, а `send` чекає на сайт, надсилає summary, і доставку фіксує другий коміт
+([0008](./adr/0008-send-only-the-summary-to-telegram.md)).
+
 Відомі прогалини цього потоку: перевірки повторного надсилання немає, відновлення з місця обриву немає,
 черги недоставленого (dead-letter) немає. Повторна команда надішле випуск спочатку. Див. R-03.
 
@@ -374,9 +377,10 @@ flowchart LR
 | [0002](./adr/0002-split-mechanics-to-a-script-and-judgment-to-an-agent.md) | Split mechanics to a script and judgment to an agent | Accepted | §4, §5 |
 | [0003](./adr/0003-run-as-scheduled-claude-code-sessions.md) | Run as scheduled Claude Code sessions | Accepted | §4, §7 |
 | [0004](./adr/0004-deduplicate-by-url-then-by-embedding-hints.md) | Deduplicate by URL, then by embedding hints | Accepted | §4, §6 |
-| [0005](./adr/0005-send-one-telegram-message-per-item.md) | Send one Telegram message per item | Accepted | §4, §6 |
+| [0005](./adr/0005-send-one-telegram-message-per-item.md) | Send one Telegram message per item | Superseded by 0008 | §4, §6 |
 | [0006](./adr/0006-read-pages-by-link-pattern-with-agent-fallback.md) | Read pages by link pattern with agent fallback | Accepted | §4, §5 |
 | [0007](./adr/0007-treat-the-git-commit-as-the-run-boundary.md) | Treat the git commit as the run boundary | Accepted | §4, §8 |
+| [0008](./adr/0008-send-only-the-summary-to-telegram.md) | Send only the summary to Telegram | Accepted | §4, §6 |
 
 ## 10. Quality requirements
 
