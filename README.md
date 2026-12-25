@@ -1,12 +1,12 @@
 # Брехунець (news-digest)
 
 Брехунець: особистий дайджест новин (AI, агенти й харнеси, робототехніка, квантові обчислення, технології, Україна)
-двічі на день у Telegram, плюс повний **append-only лог** усіх новин у Parquet для аналізу в DuckDB.
+двічі на день на сайті й summary в Telegram, плюс повний **append-only лог** усіх новин у Parquet для аналізу в DuckDB.
 
 ## Як це працює
 Запланована задача Claude Code двічі на день (08:00 і 19:00 Europe/Kyiv) виконує runbook з `CLAUDE.md`:
 збирає RSS (`config/sources.toml`) і вебпошук, відкидає вже бачене, групує, пише самарі, дописує лог,
-рендерить випуск у `digests/YYYY/MM/DD-HHMM.md` і надсилає його в Telegram.
+рендерить випуск у `digests/YYYY/MM/DD-HHMM.md`, публікує його на сайті й надсилає summary в Telegram.
 
 ## Архітектура
 Документація за Spec Driven Development: [`docs/`](docs/sdd-adoption.md), починай із [карти архітектури](docs/architecture-map.md).

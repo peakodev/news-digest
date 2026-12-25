@@ -17,7 +17,10 @@ export interface Item {
   sources: Source[];
 }
 export interface IssueHead { id: string; created_at: string; highlights: string; count: number }
-export interface Issue extends IssueHead { version: number; items: Item[] }
+/** One point of the summary; `news` is the id of its news. */
+export interface Point { rubric: string; title: string; text: string; news: string | null }
+/** Issues before 2026-12-25 have no points, only `highlights`. */
+export interface Issue extends IssueHead { version: number; points: Point[]; items: Item[] }
 /** `issues` are the newest ones; `older` is how many files `archive/<n>.json` hold the rest. */
 export interface Index { version: number; rubrics: Record<string, string>; issues: IssueHead[]; older: number }
 export interface NewsItem extends Item { at: string; issue: string | null }
@@ -53,6 +56,19 @@ function discussUrl(item: Item): string {
 
 export const newsUrl = (id: string) => `#/news/${encodeURIComponent(id)}`;
 export const tagUrl = (id: string) => `#/all?tag=${encodeURIComponent(id)}`;
+
+/** The summary: what the issue is about, then its points by category. The most important category goes first. */
+export function renderSummary(issue: Issue, rubrics: Record<string, string>): string {
+  const groups = new Map<string, Point[]>();
+  for (const p of issue.points) groups.set(p.rubric, [...(groups.get(p.rubric) ?? []), p]);
+  const point = (p: Point) => {
+    const title = rich(p.title.replace(/\.$/, ''));
+    return `<li><b>${p.news ? `<a href="${esc(newsUrl(p.news))}">${title}</a>` : title}.</b> ${rich(p.text)}</li>`;
+  };
+  return (issue.highlights ? `<p class="lead">${rich(issue.highlights)}</p>` : '')
+    + [...groups].map(([key, points]) => `<h3>${esc(rubrics[key] ?? key)}</h3>\n<ul>${points.map(point).join('')}</ul>`).join('');
+}
+
 /** The editor puts the most telling tags first, so the rest can stay out of the way. */
 const TAGS_SHOWN = 5;
 

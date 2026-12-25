@@ -120,7 +120,7 @@ jobs:
     needs: record
     if: ${{ !inputs.trial }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # the first try waits up to 8 minutes for the website
     permissions:
       contents: write
     steps:

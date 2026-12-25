@@ -58,7 +58,7 @@ updated_at: "2026-12-24"
 - Скрипт виконує механіку, агент відбирає → [`ADR 0002`](./features/digest-pipeline/adr/0002-split-mechanics-to-a-script-and-judgment-to-an-agent.md)
 - Випуск проводить запланована сесія → [`ADR 0003`](./features/digest-pipeline/adr/0003-run-as-scheduled-claude-code-sessions.md)
 - Повтори: адреса, потім підказка за змістом → [`ADR 0004`](./features/digest-pipeline/adr/0004-deduplicate-by-url-then-by-embedding-hints.md)
-- Одна новина це одне повідомлення → [`ADR 0005`](./features/digest-pipeline/adr/0005-send-one-telegram-message-per-item.md)
+- У Telegram іде лише summary → [`ADR 0008`](./features/digest-pipeline/adr/0008-send-only-the-summary-to-telegram.md)
 - Актуальний лог живе в `main`, його оновлює workflow → [`site` ADR 0002](./features/site/adr/0002-let-the-workflow-merge-issues-into-main.md)
 - Випуск проводять окремі кроки workflow, агент лише відбирає → [`digest-in-actions` ADR 0001](./features/digest-in-actions/adr/0001-run-the-digest-in-github-actions.md)
 - Усі новини лежать малими файлами, DuckDB-WASM за вибором → [`site` ADR 0004](./features/site/adr/0004-split-all-news-into-small-files.md)
@@ -104,3 +104,4 @@ flowchart LR
 | Менша витрата токенів | 2026-12-13 | PR #5 |
 | Назва, анонс наступного випуску, обговорення з Claude | 2026-12-24 | PR #3, #4, #6 |
 | Сайт і лог у `main` | 2026-12-23 | PR #7 |
+| Summary з пунктами на сайті й замість новин у Telegram | 2026-12-25 | PR #15 |

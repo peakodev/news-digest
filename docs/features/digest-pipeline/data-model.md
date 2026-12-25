@@ -189,6 +189,7 @@ erDiagram
 | `created_at` | TIMESTAMPTZ | | |
 | `highlights_uk`, `md_path` | VARCHAR | | вступ і шлях до архіву |
 | `item_count` | INTEGER | | |
+| `points` | STRUCT[] | | з 2026-12-25: summary; `rubric`, `title`, `text`, `item_id` (може бути NULL) |
 
 #### `digest_items` (846)
 

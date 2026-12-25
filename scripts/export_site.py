@@ -100,13 +100,15 @@ def build(con) -> tuple[dict, dict[str, dict], list[dict]]:
     for did, *row in con.execute(ITEMS_SQL).fetchall():
         items.setdefault(did, []).append(news(*row))
     issues, index = {}, []
-    for did, created, highlights in con.execute(
-            "SELECT digest_id, created_at, highlights_uk FROM digests ORDER BY created_at DESC").fetchall():
+    for did, created, highlights, points in con.execute(
+            "SELECT digest_id, created_at, highlights_uk, points FROM digests ORDER BY created_at DESC").fetchall():
         if not items.get(did):
             continue
         head = {"id": did, "created_at": iso(created), "highlights": highlights or "", "count": len(items[did])}
         index.append(head)
-        issues[did] = {"version": SCHEMA_VERSION, **head, "items": items[did]}
+        summary = [{"title": p["title"], "text": p["text"], "news": p["item_id"],
+                    "rubric": p["rubric"] if p["rubric"] in RUBRICS else "tech"} for p in points or []]
+        issues[did] = {"version": SCHEMA_VERSION, **head, "points": summary, "items": items[did]}
     return {"version": SCHEMA_VERSION, "rubrics": RUBRICS, "issues": index}, issues, all_news(con, issues, news)
 
 
