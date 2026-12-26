@@ -2,7 +2,7 @@
 """news-digest: collect news, keep an append-only Parquet log, query it with DuckDB.
 
 Commands (run from the repo root):
-  collect                 fetch RSS sources, log raw fetches, write run/candidates.json
+  collect                 fetch RSS and Telegram sources, log raw fetches, write run/candidates.json
   ingest FILE             record Claude's selection (items, skips, links) and render the digest
   summary FILE            give an issue that is already out a new summary (highlights_uk and points)
   send                    wait for the issue on the website, deliver its summary to Telegram, log the delivery
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import hashlib
 import html
 import json
@@ -192,28 +193,78 @@ def last_run_at(con) -> dt.datetime | None:
 
 # ---------------------------------------------------------------- collect
 
+def last_ok_at(con) -> dict[str, dt.datetime]:
+    """When each source last answered: what it published while it was failing is still new to us."""
+    return {r[0]: parse_ts(r[1]) for r in con.execute(
+        "SELECT source_id, max(fetched_at) FROM source_status WHERE ok GROUP BY 1").fetchall()}
+
+
 def fetch(url: str, timeout: int = 25) -> tuple[int, bytes]:
     req = urllib.request.Request(url, headers={
         "User-Agent": "Mozilla/5.0 (compatible; news-digest/1.0; personal RSS reader)",
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
     })
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, r.read()
+        return r.status, gunzip(r.read())
 
 
-def fetch_feed(url: str, feedparser, attempts: int = 2):
-    """Fetch and parse a feed, retrying once: some feeds (DeepMind) intermittently send broken XML,
-    others (ain.ua) time out now and then. 4xx errors other than 429 are not retried."""
+def gunzip(body: bytes) -> bytes:
+    """urllib never asks for compression, but some caches (deepmind.google) send gzip anyway."""
+    return gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body
+
+
+def failure(e: Exception) -> str:
+    """Why a source failed, for source_status and the run's output."""
+    if isinstance(e, urllib.error.HTTPError):
+        blocked = e.headers is not None and e.headers.get("cf-mitigated") == "challenge"
+        return (f"{e}" + (" (Cloudflare bot check)" if blocked else ""))[:300]
+    return f"{type(e).__name__}: {e}"[:300]
+
+
+def telegram_entries(body: str, pattern: str) -> list[dict]:
+    """Posts of a public channel page (https://t.me/s/<channel>) as feed entries. Only posts with a link
+    that matches `pattern` count: that link is the article, the bold first line is its headline."""
+    rx = re.compile(pattern)
+    entries = []
+    for post in body.split("tgme_widget_message_wrap")[1:]:
+        text = re.search(r'js-message_text"[^>]*>(.*?)</div>', post, re.S)
+        if not text:
+            continue
+        links = [html.unescape(u) for u in re.findall(r'<a\s[^>]*?href="([^"]+)"', text.group(1))]
+        link = next((u for u in links if rx.search(u)), None)
+        if not link:
+            continue
+        # The first paragraph is the headline, the last ones are "read more" and "subscribe" links.
+        paragraphs = [p for p in re.split(r"(?:<br\s*/?>\s*){2,}", text.group(1)) if "<a " not in p]
+        paragraphs = [re.sub(r"^\W+(?=\s)", "", strip_html(p)).strip() for p in paragraphs]
+        paragraphs = [p for p in paragraphs if p]
+        if not paragraphs:
+            continue
+        when = re.search(r'<time[^>]*datetime="([^"]+)"', post)
+        ts = parse_ts(when.group(1)) if when else None
+        entries.append({"link": link, "title": paragraphs[0], "summary": " ".join(paragraphs[1:]),
+                        "published_parsed": ts.astimezone(UTC).timetuple() if ts else None})
+    return entries
+
+
+def fetch_feed(s: dict, feedparser, attempts: int = 2) -> tuple[int, list]:
+    """Fetch a source and return its entries, retrying once: some feeds (ain.ua) time out
+    now and then. 4xx errors other than 429 are not retried."""
     last: Exception | None = None
     for i in range(attempts):
         if i:
             time.sleep(3)
         try:
-            code, body = fetch(url)
+            code, body = fetch(s["url"])
+            if s["type"] == "telegram":
+                entries = telegram_entries(body.decode("utf-8", "replace"), s["link_pattern"])
+                if not entries:
+                    raise ValueError("no posts matched link_pattern (channel moved or layout changed?)")
+                return code, entries
             feed = feedparser.parse(body)
             if feed.bozo and not feed.entries:
                 raise ValueError(f"unparseable feed: {feed.bozo_exception}")
-            return code, feed
+            return code, feed.entries
         except urllib.error.HTTPError as e:
             last = e
             if e.code != 429 and e.code < 500:
@@ -261,30 +312,32 @@ def cmd_collect(args) -> int:
     since = min(since, started - dt.timedelta(hours=2)) - dt.timedelta(hours=2)  # overlap
     floor = started - dt.timedelta(hours=args.max_age_hours)
     seen = seen_urls(con)
+    last_ok = last_ok_at(con)
 
     sources = load_sources()
     status_rows, raw_rows, candidates = [], [], []
     batch_seen: set[str] = set()
     for s in sources:
-        if s["type"] != "rss":
+        if s["type"] not in ("rss", "telegram"):
             continue
         st = {"run_id": run_id, "source_id": s["id"], "fetched_at": now_utc(), "ok": False,
               "http_status": None, "entries": 0, "error": None}
         try:
-            code, feed = fetch_feed(s["url"], feedparser)
+            code, entries = fetch_feed(s, feedparser)
             st["http_status"] = code
             st["ok"] = True
-            st["entries"] = len(feed.entries)
+            st["entries"] = len(entries)
         except urllib.error.HTTPError as e:
-            st["http_status"], st["error"] = e.code, str(e)[:300]
+            st["http_status"], st["error"] = e.code, failure(e)
             status_rows.append(st)
             continue
         except Exception as e:  # network, proxy, parse
-            st["error"] = f"{type(e).__name__}: {e}"[:300]
+            st["error"] = failure(e)
             status_rows.append(st)
             continue
         status_rows.append(st)
-        for e in feed.entries:
+        source_since = min(since, last_ok.get(s["id"], since) - dt.timedelta(hours=2))
+        for e in entries:
             link = e.get("link") or ""
             if not link:
                 continue
@@ -296,7 +349,7 @@ def cmd_collect(args) -> int:
                     break
             if cu in seen or cu in batch_seen:
                 continue
-            if pub and (pub < since or pub < floor):
+            if pub and (pub < source_since or pub < floor):
                 continue
             batch_seen.add(cu)
             snippet = strip_html(e.get("summary") or (e.get("content") or [{}])[0].get("value", ""))
@@ -334,9 +387,9 @@ def cmd_collect(args) -> int:
                 raise ValueError("no links matched link_pattern (page layout changed?)")
             st["ok"], st["entries"] = True, len(links)
         except urllib.error.HTTPError as e:
-            st["http_status"], st["error"] = e.code, str(e)[:300]
+            st["http_status"], st["error"] = e.code, failure(e)
         except Exception as e:
-            st["error"] = f"{type(e).__name__}: {e}"[:300]
+            st["error"] = failure(e)
         status_rows.append(st)
         if not st["ok"]:  # Claude reads it by hand this time
             pages.append({"source_id": s["id"], "name": s["name"], "url": s["url"],
@@ -410,7 +463,7 @@ def cmd_collect(args) -> int:
           f"{len(pages)} page sources for WebFetch, {len(recent_titles)} recent titles, "
           f"similar items {'attached' if similar_ok else 'by words only (no embeddings)'}")
     if out["failed_sources"]:
-        print("failed:", ", ".join(out["failed_sources"]))
+        print("failed:", "; ".join(f"{s['source_id']}: {s['error']}" for s in status_rows if not s["ok"]))
     return 0
 
 

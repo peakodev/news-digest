@@ -59,7 +59,7 @@ target_surfaces: [cli, worker]
 |---|---|---|
 | Читач / Оператор | Person | читає випуск, шукає в лозі, налаштовує задачу |
 | Планувальник Claude Code | System (external) | стартує сесію за розкладом |
-| Джерела новин | System (external) | 29 стрічок RSS/Atom і 13 сторінок |
+| Джерела новин | System (external) | 31 стрічка RSS/Atom, 12 сторінок і Telegram-канал |
 | Telegram Bot API | System (external) | приймає повідомлення випуску |
 | GitHub | System (external) | зберігає код, лог і архів |
 | Hugging Face | System (external) | віддає модель ембедингів |
@@ -106,7 +106,7 @@ C4Context
 ```
 CLAUDE.md               інструкція запуску для Редактора
 config/profile.md       критерії відбору
-config/sources.toml     42 джерела
+config/sources.toml     44 джерела
 schema/tables.sql       11 таблиць і 2 view
 scripts/nd.py           collect · ingest · send · preview · embed · search · sql · export-db · status
 data/<table>/date=…/    лог (Parquet)
@@ -411,7 +411,7 @@ flowchart LR
 | R-06 | Вектор не оновлюється з новою версією новини: 53 оновлення 39 новин мають вектор першої версії | Low | рахувати вектор на версію | Nazar |
 | R-07 | Недовірені статті потрапляють до агента, який має токен бота, вільну мережу й право запису | Medium | відокремити секрет доставки від читання; зараз діють лише правила в `CLAUDE.md` | Nazar |
 | R-08 | Немає тестів, лінтера й CI, версії бібліотек не закріплені | Medium | [план тестів](./test-plan.md), закріплення версій | Nazar |
-| R-09 | Два джерела нестабільні: `robot-report` відповів у 16 із 27 запусків за 17–23 грудня, `deepmind-blog` у 23 із 27 | Low | інша адреса або читання як сторінки | Nazar |
+| R-09 | `robot-report` і mezha.ua закривають сайт від скриптів перевіркою Cloudflare: перший днями, другий постійно | Low | перевірку не обходимо: Межа читається з Telegram-каналу редакції, робототехніку доповнюють `techcrunch-robotics` і `robotics-automation-news`; після збою джерела `collect` бере його новини від останньої вдалої відповіді, але не старші за 72 години | Nazar |
 | OQ-1 | Open architectural decision: де жити актуальному стану логу (`main`, окрема гілка даних чи зовнішнє сховище) | Open question | вирішити перед `specify` кроку «Єдине місце для стану» | Nazar |
 
 **Accepted debt (acceptable in v1, plan to fix later):**
@@ -426,6 +426,6 @@ flowchart LR
 |---|---|
 | `run_id` | час старту `collect` в UTC, наприклад `20261223T1648Z` |
 | Канонічний URL | нормалізована адреса, за якою порівнюються статті |
-| `link_pattern` | регулярний вираз, що виділяє статті серед посилань сторінки |
+| `link_pattern` | регулярний вираз, що виділяє статті серед посилань сторінки або дописів Telegram-каналу |
 | RRF | злиття двох рейтингів пошуку за місцями, а не за оцінками |
 | Гілка запуску | `claude/project-thread-*`, куди сесія пушить коміт випуску |
