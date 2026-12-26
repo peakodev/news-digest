@@ -72,7 +72,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: site/package-lock.json
-      - run: pip install -q "duckdb>=1.4"
+      - run: pip install -q "duckdb>=1.4" "feedparser>=6.0"
       - run: python -m unittest discover tests
       - name: Look for pictures that the log does not have yet
         if: github.event_name != 'pull_request'

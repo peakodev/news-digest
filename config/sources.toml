@@ -1,5 +1,6 @@
 # Джерела дайджесту. type = "rss" (збирає scripts/nd.py collect) або "page"
-# (сторінка без RSS: її переглядає Claude через WebFetch під час запуску).
+# (сторінка без RSS: її переглядає Claude через WebFetch під час запуску), або "telegram"
+# (публічний канал видання, https://t.me/s/<канал>: беруться дописи з посиланням, що відповідає link_pattern).
 # rubric: headline | models | agents | robotics | quantum | tech | security | science | ukraine
 # priority: 1 = першоджерело/найважливіше, 3 = фоновий шум.
 
@@ -162,6 +163,23 @@ url = "https://www.therobotreport.com/feed/"
 rubric = "robotics"
 priority = 1
 
+# The Robot Report днями закритий перевіркою Cloudflare; наступні два джерела покривають робототехніку й тоді.
+[[source]]
+id = "techcrunch-robotics"
+name = "TechCrunch Robotics"
+type = "rss"
+url = "https://techcrunch.com/category/robotics/feed/"
+rubric = "robotics"
+priority = 2
+
+[[source]]
+id = "robotics-automation-news"
+name = "Robotics & Automation News"
+type = "rss"
+url = "https://roboticsandautomationnews.com/feed/"
+rubric = "robotics"
+priority = 3
+
 [[source]]
 id = "ieee-robotics"
 name = "IEEE Spectrum Robotics"
@@ -323,12 +341,14 @@ rubric = "ukraine"
 priority = 2
 
 [[source]]
+# Сайт закритий для скриптів перевіркою Cloudflare, тому заголовки беремо з каналу редакції.
 id = "mezha"
-name = "Mezha.media"
-type = "page"
-url = "https://mezha.ua/"
+name = "Межа"
+type = "telegram"
+url = "https://t.me/s/mezhamedia"
 rubric = "ukraine"
 priority = 3
+link_pattern = '^https://mezha\.ua/(news|articles)/'
 
 [[source]]
 id = "defense-express"

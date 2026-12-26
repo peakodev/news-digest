@@ -34,7 +34,7 @@ C4Container
     Container(nd, "nd.py", "Python CLI", "збір, лог, рендер, доставка, пошук")
     ContainerDb(log, "Лог", "Parquet у git + DuckDB", "11 таблиць, лише дозапис")
     ContainerDb(archive, "Архів випусків", "Markdown у git", "digests/YYYY/MM/DD-HHMM.md")
-    System_Ext(sources, "Джерела новин", "29 RSS і 13 сторінок")
+    System_Ext(sources, "Джерела новин", "31 RSS, 12 сторінок і Telegram-канал")
     System_Ext(tg, "Telegram Bot API", "канал доставки")
     System_Ext(hf, "Hugging Face", "модель ембедингів")
     Rel(sched, editor, "стартує нову сесію", "cron")
@@ -63,7 +63,7 @@ C4Container
 | embed + search | `scripts/nd.py:773-864` | — | `scripts/nd.py:930` | вектори, гібридний пошук |
 | sql / export / status | `scripts/nd.py:867-905` | — | `scripts/nd.py:936` | запити, локальна база, стан джерел |
 | schema | `schema/tables.sql` | — | `scripts/nd.py:131` | 11 таблиць, 2 view |
-| sources | `config/sources.toml` | — | `scripts/nd.py:120` | 42 джерела |
+| sources | `config/sources.toml` | — | `scripts/nd.py:120` | 44 джерела |
 | profile | `config/profile.md` | — | `CLAUDE.md:26` | критерії відбору для Редактора |
 | runbook | `CLAUDE.md` | — | читає сесія | 9 кроків запуску, формат вибору |
 
